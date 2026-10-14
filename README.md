@@ -140,13 +140,10 @@ the paper's results.
 If you use this code, please cite the [paper](https://arxiv.org/abs/2606.01382):
 
 ```bibtex
-@misc{nan2026efficient,
-  title         = {Efficient Exploration for Iterative Nash Preference Optimization},
-  author        = {Tianlong Nan and Xiaopeng Li and Christian Kroer and Tianyi Lin},
-  year          = {2026},
-  eprint        = {2606.01382},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.LG},
-  url           = {https://arxiv.org/abs/2606.01382}
+@article{nan2026efficient,
+  title={Efficient Exploration for Iterative Nash Preference Optimization},
+  author={Nan, Tianlong and Li, Xiaopeng and Kroer, Christian and Lin, Tianyi},
+  journal={arXiv preprint arXiv:2606.01382},
+  year={2026}
 }
 ```
