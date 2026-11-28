@@ -1,4 +1,4 @@
-# ENPO, INPO, and XPO
+# ENPO
 
 Minimal training code for the three algorithms used in the paper. ENPO uses
 the single-pair implementation called **Direct ENPO (DENPO)** in the manuscript.
