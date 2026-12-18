@@ -1,12 +1,11 @@
 # ENPO implementation map
 
-The public release contains ENPO, INPO, and XPO. The paper calls the practical
-ENPO variant **Direct ENPO (DENPO)**; its public entry point is
+The paper calls the practical ENPO variant **Direct ENPO (DENPO)**. Its entry point is
 [`runners/enpo.py`](../runners/enpo.py). The [ENPO specification](specs/enpo.md)
 provides the algorithmic motivation.
 
 ENPO maintains a policy `π_t`, an exploratory policy `π̂_t`, and a frozen
-reference `π_ref`; all three start from `--base_model`. It builds one pair per
+reference `π_ref`. All three start from `--base_model`. It builds one pair per
 prompt, with one random response from each policy's pool. The `chosen` column
 comes from `π_t` and `rejected` comes from `π̂_t`: these names identify sample
 origin, not a preference ranking. Both pools are generated at iteration 1.
@@ -34,7 +33,7 @@ fresh Step B candidate pool.
    sampling from the current iteration's `chosen` responses. Train Step A from
    `π_t` and save `iterN/policy/`, which becomes `π_{t+1}`.
 6. Rank the fresh Step B candidates using their cached log probabilities under
-   `π_t` and `π_{t+1}`. Train the exploratory policy from `π̂_t`, saving
+   `π_t` and `π_{t+1}`. Train the exploratory policy from the selected initialization, saving
    `iterN/adversary/`, which becomes `π̂_{t+1}`.
 
 ## Implemented objectives
@@ -52,7 +51,9 @@ target = (label_chosen − label_rejected) / η
 L_A    = mean((h − target)²) − α mean(log π(z_prox | x_prox))
 ```
 
-The signed target can be negative. The proximal pool contains samples from
+Here η denotes the numeric value of `--eta`, the reciprocal of the paper’s step size.
+With four comparators, the label difference ranges from −1 to 1 in increments
+of 0.25. The proximal pool contains samples from
 `π_t`. Setting `--alpha 0` skips the proximal forward pass.
 
 Step B ranks each fresh response by
@@ -69,9 +70,22 @@ L_B = mean(softplus(−β × (Δ_exploratory − Δ_t)))
 ```
 
 The reference is the previous policy `π_t`, with log probabilities cached in
-the dataset. The trainable model starts from the previous exploratory
-checkpoint. The reward magnitudes determine pair ordering; the trainer does
-not regress directly against their magnitudes.
+the dataset. By default, `--stepb_init adversary` starts training at the previous
+explorer `π̂_t`. The Qwen recipe uses `--stepb_init policy` to start at the
+pre-update learner `π_t`. Both use the same reference. Only the ordering of
+the synthetic rewards enters the loss.
+
+## Explorer and SFT ablations
+
+With `--no_explorer`, the two Step A draws use distinct generation seeds
+and the same learner. The runner skips both the fresh candidate pool and
+Step B, so it saves only the learner. The four comparator samples and the
+scoring rule stay the same. With `--alpha 0`, the runner skips the SFT
+dataset and its forward pass. These switches can be combined.
+
+The [released experiment settings](../results/README.md) specify the
+initialization and sampling budget for each comparison. The
+[explorer diagnostics](explorer_coverage.md) use the saved Step A rewards.
 
 ## Configuration and outputs
 

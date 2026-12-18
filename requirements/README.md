@@ -1,14 +1,15 @@
 # Dependencies
 
-Only two environments are required:
+The main comparisons use two environments.
 
 - `llm_train`: runners, reward scoring, log-probability precomputation, and training.
 - `llm_vllm`: response generation through `workers/vllm_generate.py`.
 
 The requirements pin directly needed packages to versions recorded in the
 source repository. Unrelated workstation/evaluation packages and transitive
-pins have been removed; pip resolves transitive dependencies. No TRL or
-external evaluation environment is needed by the retained code.
+pins have been removed; pip resolves transitive dependencies. You can run all Skywork recipes without TRL or a benchmark judge.
+The optional [SPPO comparison with PairRM](../algos/baselines.md#optional-sppo-comparison-with-pairrm)
+uses a third environment for scoring.
 
 The training environment uses PyTorch's [CUDA 12.6 wheel index](https://download.pytorch.org/whl/cu126/torch/);
 generation uses its [CUDA 13.0 wheel index](https://download.pytorch.org/whl/cu130/torch/).

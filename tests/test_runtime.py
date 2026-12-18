@@ -278,7 +278,7 @@ class ReleaseClosureTests(unittest.TestCase):
     def test_release_has_only_requested_runner_entrypoints(self):
         self.assertEqual(
             {path.stem for path in (Path(REPO_ROOT) / "runners").glob("*.py")},
-            {"__init__", "enpo", "inpo", "xpo"},
+            {"__init__", "enpo", "inpo", "xpo", "baseline"},
         )
 
     def test_retained_local_imports_resolve(self):

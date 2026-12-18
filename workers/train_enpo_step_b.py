@@ -9,8 +9,8 @@ on-policy candidates from π_t under the scalar reward
 with chosen = argmax_k r and rejected = argmin_k r per prompt. The DPO loss
 uses β as the inverse-temperature coefficient and π_t as the reference policy
 (its logp's are cached in the dataset's logp_t_chosen / logp_t_rejected
-columns). The trainable policy is initialised from π̂_t and the trained
-checkpoint becomes π̂_{t+1}.
+columns). The trainable policy starts from π̂_t or π_t according to the
+runner's --stepb_init setting. The trained checkpoint becomes π̂_{t+1}.
 
 This hard-ranked pair objective is a practical surrogate for the KL-regularized
 Step B update; it does not establish the exact Gibbs optimum of that objective.
@@ -174,7 +174,7 @@ class StepBTrainer(Trainer):
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--policy_path",         required=True,
-                   help="Initial adversarial policy checkpoint (= π̂_t). Training starts here.")
+                   help="Starting checkpoint for the explorer (π̂_t or π_t).")
     p.add_argument("--output_dir",          required=True)
     p.add_argument("--preference_data_dir", required=True,
                    help="HF dataset with prompt, chosen, rejected, logp_t_chosen, logp_t_rejected.")

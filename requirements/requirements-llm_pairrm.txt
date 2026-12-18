@@ -1,0 +1,9 @@
+# Optional SPPO PairRM oracle. Install separately from llm_train (Python 3.11).
+accelerate==1.14.0
+dataclasses-json==0.6.7
+llm-blender==0.0.2
+numpy==2.4.6
+protobuf==7.35.1
+sentencepiece==0.2.2
+torch==2.13.0
+transformers==4.46.3

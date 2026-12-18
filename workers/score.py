@@ -13,7 +13,8 @@ Produces:
     iter_dir/preference_data/   HF dataset with {prompt, chosen, rejected}
     iter_dir/judge_stats.json   counts + margin distribution
 
-This worker constructs the preference pairs used by the INPO runner.
+With --save_win_rates (SPPO), each row also gets p_hat_chosen and p_hat_rejected, the
+response's win rate over the K samples, and all K scores are saved to iter_dir/scores.json.
 """
 import argparse
 import gc
@@ -29,8 +30,9 @@ from accelerate.utils import gather_object
 from datasets import Dataset
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-# Make `import src.*` work when invoked as a script
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from workers.baseline_losses import win_rates_from_scores
 
 
 def cleanup_gpu(*objects):
@@ -50,6 +52,8 @@ def parse_args():
     p.add_argument("--judge_batch_size",   type=int,   default=8)
     p.add_argument("--judge_max_length",   type=int,   default=4096)
     p.add_argument("--margin_keep_pct",    type=float, default=0.7)
+    p.add_argument("--save_win_rates",     action="store_true",
+                   help="Add p_hat_chosen/p_hat_rejected columns and write scores.json")
     return p.parse_args()
 
 
@@ -110,7 +114,7 @@ def score_with_reward_model(message_lists, completions, args, accelerator):
     return [s for _, s in all_paired]
 
 
-def build_dataset_from_scores(prompts, completions, scores, keep_pct):
+def build_dataset_from_scores(prompts, completions, scores, keep_pct, save_win_rates=False):
     """Build (prompt, chosen, rejected) pairs from K-score lists.
     Drop bottom (1 - keep_pct) by margin."""
     pairs = []
@@ -125,12 +129,17 @@ def build_dataset_from_scores(prompts, completions, scores, keep_pct):
             skipped_tied += 1
             continue
         margin = float(scs[ci] - scs[ri])
-        pairs.append({
+        pair = {
             "prompt":   prompt,
             "chosen":   comps[ci],
             "rejected": comps[ri],
             "margin":   margin,
-        })
+        }
+        if save_win_rates:
+            p_hat = win_rates_from_scores(scs)
+            pair["p_hat_chosen"]   = float(p_hat[ci])
+            pair["p_hat_rejected"] = float(p_hat[ri])
+        pairs.append(pair)
 
     n_before = len(pairs)
     if 0.0 < keep_pct < 1.0 and pairs:
@@ -149,8 +158,10 @@ def build_dataset_from_scores(prompts, completions, scores, keep_pct):
         "margin_mean":      float(np.mean(margins)) if margins else 0.0,
         "margin_threshold": float(min(margins)) if margins else 0.0,
     }
-    records = [{"prompt": p["prompt"], "chosen": p["chosen"], "rejected": p["rejected"]}
-               for p in pairs]
+    columns = ["prompt", "chosen", "rejected"]
+    if save_win_rates:
+        columns += ["p_hat_chosen", "p_hat_rejected"]
+    records = [{c: p[c] for c in columns} for p in pairs]
     return Dataset.from_list(records), stats
 
 
@@ -176,7 +187,8 @@ def main():
 
     scores = score_with_reward_model(message_lists, completions, args, accelerator)
     dataset, stats = build_dataset_from_scores(
-        prompts, completions, scores, args.margin_keep_pct)
+        prompts, completions, scores, args.margin_keep_pct,
+        save_win_rates=args.save_win_rates)
 
     if accelerator.is_main_process:
         print(f"[Dataset] {stats['n_input']} prompts → "
@@ -188,6 +200,9 @@ def main():
               f"max={stats['margin_max']:.3f}  "
               f"kept-threshold={stats['margin_threshold']:.3f}")
         dataset.save_to_disk(os.path.join(args.output_dir, "preference_data"))
+        if args.save_win_rates:
+            with open(os.path.join(args.output_dir, "scores.json"), "w") as f:
+                json.dump(scores, f)
         with open(os.path.join(args.output_dir, "judge_stats.json"), "w") as f:
             json.dump(stats, f, indent=2)
     accelerator.wait_for_everyone()
