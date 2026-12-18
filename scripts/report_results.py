@@ -86,8 +86,8 @@ def tables(rows):
 def overview(rows):
     """Render the README comparison as an SVG. Each track spans 0–100%."""
     groups = [
-        (LLAMA, "Best tested settings · 3 runs", ("Base", "INPO", LEARNER)),
-        (QWEN, "Both checkpoints · 1 run", ("Base", LEARNER, EXPLORER)),
+        (LLAMA, ("Base", "INPO", LEARNER)),
+        (QWEN, ("Base", LEARNER, EXPLORER)),
     ]
     colors = {"Base": "#899ba8", "INPO": "#405c78", LEARNER: "#008272", EXPLORER: "#c57018"}
     svg = [
@@ -97,12 +97,9 @@ def overview(rows):
         '<rect width="800" height="408" rx="16" fill="#f2f7f9"/>',
         '<path d="M26 204H774" stroke="#cbdce2" stroke-width="2"/>',
     ]
-    for i, (model, note, methods) in enumerate(groups):
+    for i, (model, methods) in enumerate(groups):
         y = 42 + 196 * i
-        svg += [
-            f'<text x="28" y="{y}" font-size="24" font-weight="bold">{model}</text>',
-            f'<text x="772" y="{y}" text-anchor="end" fill="#415e71">{note}</text>',
-        ]
+        svg.append(f'<text x="28" y="{y}" font-size="24" font-weight="bold">{model}</text>')
         for method in methods:
             if model == LLAMA and method != "Base":
                 value = max(scores(rows, method, step=step)[0] for step in GRID)

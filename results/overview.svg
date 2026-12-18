@@ -4,7 +4,6 @@
 <rect width="800" height="408" rx="16" fill="#f2f7f9"/>
 <path d="M26 204H774" stroke="#cbdce2" stroke-width="2"/>
 <text x="28" y="42" font-size="24" font-weight="bold">Llama-3-8B-Instruct</text>
-<text x="772" y="42" text-anchor="end" fill="#415e71">Best tested settings · 3 runs</text>
 <text x="28" y="86">Base</text>
 <rect x="200" y="70" width="470" height="18" rx="5" fill="#dce7eb"/>
 <rect x="200" y="70" width="163.70" height="18" rx="5" fill="#899ba8"/>
@@ -18,7 +17,6 @@
 <rect x="200" y="158" width="274.14" height="18" rx="5" fill="#008272"/>
 <text x="772" y="174" text-anchor="end" font-weight="bold">58.33%</text>
 <text x="28" y="238" font-size="24" font-weight="bold">Qwen3-8B</text>
-<text x="772" y="238" text-anchor="end" fill="#415e71">Both checkpoints · 1 run</text>
 <text x="28" y="282">Base</text>
 <rect x="200" y="266" width="470" height="18" rx="5" fill="#dce7eb"/>
 <rect x="200" y="266" width="334.69" height="18" rx="5" fill="#899ba8"/>
