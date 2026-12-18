@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-XPO training worker — Exploratory Preference Optimization (algos/specs/xpo.md).
+XPO training worker — Exploratory Preference Optimization (algos/xpo.md).
 
 Run via:
 
@@ -18,10 +18,8 @@ Per-pair loss:
     L_OPT = −α · log π(τ̃)                          # τ̃ = chosen if ref_is_chosen else rejected
     L     = L_DPO + L_OPT
 
-The source experiment implementation uses −α·log π(τ̃), while the paper and
-reference specification minimize a loss containing +α·log π(τ̃). This is a
-sign discrepancy, not a change between ascent and descent conventions.
-The source loss is preserved here; see the implementation note in the spec.
+The reported runs use −α·log π(τ̃) in the minimized loss. Xie et al. use
++α·log π(τ̃). See the reproduction note in algos/xpo.md.
 
 The dataset MUST contain (added by upstream score + precompute_logp passes):
   - prompt, chosen, rejected      (strings)

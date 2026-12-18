@@ -103,7 +103,7 @@ round using a trained explorer, its response beat all five learner samples
 on 22.7% of prompts in the measured full run. A separate learner draw did
 so on 15.8% in the SFT-only run.
 
-[Four ablations](results/README.md#llama-ablations) · [Explorer diagnostics](algos/explorer_coverage.md)
+[Four ablations](results/README.md#llama-ablations) · [Explorer diagnostics](results/explorer_coverage.md)
 
 </details>
 
@@ -122,8 +122,10 @@ python scripts/report_results.py --html enpo.html
 
 ## Training
 
-Use [train.py](train.py) for **DENPO**, **INPO**, **XPO**, **iterative DPO**,
-**ONPO** and **SPPO**. Change the method name to switch algorithms.
+Use [train.py](train.py) for all six methods. Change the method name to switch
+algorithms, or open a guide for its update rule and checkpoints.
+
+[DENPO](algos/denpo.md) · [INPO](algos/inpo.md) · [XPO](algos/xpo.md) · [Iterative DPO](algos/iterative_dpo.md) · [ONPO](algos/onpo.md) · [SPPO](algos/sppo.md)
 
 Try a complete training iteration in a fresh Python 3.11 environment.
 The demo trains a tiny random policy on eight local prompts using a tiny
@@ -142,7 +144,7 @@ python train.py denpo --model qwen3 --gpus 8
 python train.py inpo --model qwen3 --gpus 8
 ```
 
-[All methods](TRAINING.md#baselines) · [Custom models and data](TRAINING.md#custom-runs) · [Ablations](TRAINING.md#ablations) · [Implementation](algos/enpo_implementation.md)
+[Training guide](TRAINING.md) · [Custom models and data](TRAINING.md#custom-runs) · [Ablations](TRAINING.md#ablations)
 
 ## Citation
 

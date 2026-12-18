@@ -84,8 +84,8 @@ step size.
 | 8× | 9.375e-4 | 6.25e-4 | 1066.6667 |
 
 For example, the following commands select the 4× row. Give each configuration
-its own output directory. The other [baseline settings](../algos/baselines.md)
-include a separate SPPO experiment with PairRM. The main tables use Skywork.
+its own output directory. The [SPPO comparison with PairRM](../algos/sppo.md#optional-pairrm-scoring)
+uses a separate scoring model. The main tables use Skywork.
 
 ```bash
 bash scripts/run_enpo.sh --eta 1.875e-3 --tau 1.25e-3 --n_pair 2 --seed 2 --output_dir outputs/denpo_4x
@@ -149,7 +149,7 @@ evaluation took 49.4 GPU-hours for a DENPO rerun and 21.5 for INPO.
 The main Qwen recipe starts Step B from the current learner at β = 0.05.
 To check how the explorer changes the training data, compare this run with
 β = 0.2 and with a second learner draw. The
-[diagnostic table](../algos/explorer_coverage.md) reports all three.
+[diagnostic table](explorer_coverage.md) reports all three.
 
 ```bash
 bash scripts/run_qwen3.sh enpo

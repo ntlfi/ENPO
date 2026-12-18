@@ -56,10 +56,14 @@ in with `hf auth login` or set `HF_TOKEN`. Qwen uses `Qwen/Qwen3-8B` with
 thinking disabled. Both use `HuggingFaceH4/ultrafeedback_binarized` and
 `Skywork/Skywork-Reward-V2-Llama-3.1-8B-40M`.
 
+The six Skywork presets run three iterations of 20,000 fresh prompts each.
+They sample at temperature 0.7 and top-p 0.9. Each update runs for one epoch
+at learning rate `1e-6` with a global batch size of 128 on eight GPUs.
+
 ## Run DENPO
 
-The paper used eight H100 GPUs and three iterations of 20,000 prompts.
-Choose one run below. Both use seed 2 and inverse step size `9.375e-4`.
+The paper used eight H100 GPUs. Choose one run below. Both use seed 2
+and inverse step size `9.375e-4`.
 
 ```bash
 python train.py denpo --model llama --gpus 8
@@ -71,7 +75,7 @@ python train.py denpo --model qwen3 --gpus 8
 | Llama | 2 | Previous explorer | `outputs/llama/denpo/seed2/` |
 | Qwen3 | 1 | Learner before its update | `outputs/qwen3/denpo/seed2/` |
 
-The [learner update](algos/enpo_implementation.md) uses one sampled pair per
+The [DENPO learner update](algos/denpo.md#step-a-update-the-learner) uses one sampled pair per
 prompt. Each `iterN/` directory contains the learner in `policy/` and the
 explorer in `adversary/`.
 
@@ -94,11 +98,21 @@ python train.py onpo --model llama --gpus 8
 python train.py sppo --model llama --gpus 8
 ```
 
+| Method | How the policy updates | Policy checkpoint |
+| --- | --- | --- |
+| [INPO](algos/inpo.md) | Fits a log probability gap relative to the initial and current policies | `iterN/` |
+| [XPO](algos/xpo.md) | Trains on accumulated pairs from the current and reference policies | `iterN/` |
+| [Iterative DPO](algos/iterative_dpo.md) | Fits fresh pairs with a fixed reference | `iterN/` |
+| [ONPO](algos/onpo.md) | Updates the auxiliary model, then the sampling policy on the same pairs | `iterN/policy/` |
+| [SPPO](algos/sppo.md) | Fits a win-rate target for each response in the pair | `iterN/` |
+
+- Keep ONPO’s `iterN/aux/` alongside `iterN/policy/` to resume training.
 - DENPO and INPO take the inverse step size as `--eta`. ONPO and SPPO
-  take the step size directly. See the [matched settings](results/README.md#step-size-sweep)
-  and [baseline guide](algos/baselines.md) for details, including optional PairRM scoring.
-- [XPO](algos/specs/xpo.md) uses `−α log π` in the minimized loss, as in the
+  take the step size directly. See the [matched settings](results/README.md#step-size-sweep).
+- [XPO](algos/xpo.md#objective) uses `−α log π` in the minimized loss, as in the
   recorded runs. The reference specification uses `+α log π`.
+- SPPO uses Skywork by default. Its [PairRM recipe](algos/sppo.md#optional-pairrm-scoring)
+  also changes the sampling budget and optimizer.
 
 ## Ablations
 
@@ -115,7 +129,7 @@ python train.py denpo --model llama --gpus 8 --n-pair 1 --alpha 0 \
   --no-explorer --output outputs/ablation/neither
 ```
 
-Measure [explorer wins and response overlap](algos/explorer_coverage.md)
+Measure [explorer wins and response overlap](results/explorer_coverage.md)
 after iteration 2 of the full Llama run.
 
 ```bash

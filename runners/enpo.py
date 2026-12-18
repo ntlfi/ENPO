@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-ENPO — Single-pair policy optimization with proximal regularization and
-adversarial sampling. Implements the Step A + Step B per-iteration pipeline:
+Direct ENPO (algos/denpo.md) uses one pair per prompt, proximal regularization
+and adversarial sampling. Each iteration has two updates.
 
   - Step A (exploit): OMD update with an on-policy proximal regularizer.
                       Trains π_{t+1} from π_t.
@@ -16,7 +16,7 @@ With the explorer enabled, two checkpoints are maintained per iteration:
   - π_t   (policy)    — saved to iter_dir/policy/       — returned at end
   - π̂_t (explorer)  — saved to iter_dir/adversary/    — supplies the next y'
 
-SINGLE-PAIR (spec-faithful K=2) variant. Pair role is fixed by sample origin:
+Each pair contains one response from each policy. Roles are fixed by sample origin.
 y_i = 1 random sample from π_t pool, y'_i = 1 random sample from π̂_t pool
 (no Skywork max-margin selection at the pair-build stage). Phase 7's triple-
 sample judge sets the signed target via I^y vs I^y'; sign can be either.
@@ -27,7 +27,7 @@ independently, while Phases 1c and 9b are skipped. Use --alpha 0 to remove
 the SFT regularizer independently of the explorer (skip Phase 8.5).
 
 D_t' (proximal regularizer dataset) uses ONLY y_i ~ π_t (the chosen column of
-this iter's buffer shard); |D_t'| = n. Matches spec line 11.
+this iter's buffer shard); |D_t'| = n.
 
 Step B candidate pool: FRESH K samples from π_t (separate vLLM gen pass — NOT
 reused from Phase 1a). Ranked by r, chosen/rejected synth pair built, then
@@ -67,9 +67,8 @@ Per-iter pipeline at iter t:
     9b-v:   Step B trainer: DPO with β, ref=π_t (cached), init=π̂_t or π_t.
             → iter_dir/adversary/.
 
-Output policy: iter_dir/policy/ at the end. (π_{T+1} last-iterate; the spec
-returns π̄_T but we keep last-iterate to match the rest of the codebase. The
-runner saves each policy and any trained explorer for inspection.)
+The final learner π_{T+1} is saved in the last iter_dir/policy/.
+The runner saves each policy and any trained explorer for inspection.
 """
 import json
 import os
@@ -339,7 +338,7 @@ def main(args=None):
         # (gen produces independent iid samples — same distribution, different
         # RNG). The Phase 2 pair will be (1 random sample from π_t pool,
         # 1 random sample from π̂_t pool); roles are fixed by origin
-        # (chosen = y ~ π_t, rejected = y' ~ π̂_t per spec lines 8-9).
+        # (chosen = y ~ π_t, rejected = y' ~ π̂_t).
         # ──────────────────────────────────────────────────────────────────
         completions_advs_file = os.path.join(iter_dir, "completions_advs.json")
         if os.path.exists(completions_advs_file):
@@ -383,7 +382,7 @@ def main(args=None):
             )
 
         # ──────────────────────────────────────────────────────────────────
-        # Phase 2 — SINGLE-PAIR MODE (spec-faithful, algos/specs/enpo.md lines 8-9):
+        # Phase 2 — Build one learner–explorer pair per prompt (algos/denpo.md).
         # Pair role is fixed by sample origin, NOT by Skywork comparison:
         #   chosen   = y_i  ~ π_t   (1 random sample from π_t pool)
         #   rejected = y'_i ~ π̂_t   (1 random sample from π̂_t pool)
@@ -557,7 +556,7 @@ def main(args=None):
             )
 
         # ──────────────────────────────────────────────────────────────────
-        # Phase 8.5 — D_t' = {(x_i, y_i)} where y_i ~ π_t (spec line 11).
+        # Phase 8.5 — D_t' = {(x_i, y_i)} where y_i ~ π_t.
         # Single-pair mode: y_i = the random π_t sample for each prompt
         # already saved in this iter's buffer_shard.chosen column.
         # ──────────────────────────────────────────────────────────────────

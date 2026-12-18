@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-INPO training worker — Iterative Nash Policy Optimization (algos/specs/inpo.md).
+INPO training worker — Iterative Nash Policy Optimization (algos/inpo.md).
 
 Run via:
 

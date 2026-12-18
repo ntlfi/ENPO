@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Batch XPO — Exploratory Preference Optimization (algos/specs/xpo.md, Xie et al. 2024).
+Batch XPO — Exploratory Preference Optimization (algos/xpo.md, Xie et al. 2024).
 
 Each outer iteration t = 1..T:
   1a. Generate K=8 completions per prompt from π^(t).
@@ -14,7 +14,7 @@ Each outer iteration t = 1..T:
   4.  Accumulate cumulative buffer D^(t) = D^(t-1) ∪ B_t.
   5.  Train: minimise per-pair
         L_DPO(π) = softplus( -β·(Δ_π - Δ_ref) )
-        L_OPT(π) = -α·log π(τ̃)                (sign chosen for grad-descent)
+        L_OPT(π) = -α·log π(τ̃)                (sign used in the reported runs)
       starting from π^(t). Save as π^(t+1).
 
 Per-iter α follows the paper schedule (default {1e-5, 5e-6, 0} for T=3).

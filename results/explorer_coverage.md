@@ -1,6 +1,6 @@
 # What does the explorer sample?
 
-Iteration 2 is the first round in which DENPO samples from a trained explorer.
+Iteration 2 is the first round in which [DENPO](../algos/denpo.md) samples from a trained explorer.
 For each prompt, the learner generates a response `y` and four more responses
 `z`. The explorer generates `y′`. With `--no_explorer`, the learner also generates
 `y′` in a separate draw. The training reward model scores all six responses.
@@ -38,8 +38,7 @@ For example, run the full Llama configuration and analyze the saved second
 iteration in the training environment.
 
 ```bash
-bash scripts/run_enpo.sh --eta 9.375e-4 --tau 6.25e-4 --seed 1 --n_pair 2 \
-  --output_dir outputs/llama_full_seed1
+python train.py denpo --model llama --gpus 8 --seed 1 --output outputs/llama_full_seed1
 python scripts/explorer_coverage_stats.py outputs/llama_full_seed1/iter2/d_t_full
 ```
 
