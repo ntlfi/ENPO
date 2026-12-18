@@ -17,7 +17,6 @@ Each outer iteration t = 1..T:
 as a forward-pass model during training. (This is the property INPO needs that
 went wrong in the earlier "online DPO" implementation we removed.)
 """
-import argparse
 import os
 import random
 import subprocess
@@ -37,60 +36,16 @@ from src.generation  import run_vllm_generate
 from src.score       import run_score
 from src.precompute  import run_precompute_logp
 from src.train_inpo  import run_train_inpo
+from src.options import checkpoint_saved, dataset_saved, parse_runner
 
 
-def parse_args():
-    p = argparse.ArgumentParser()
-    # Models
-    p.add_argument("--base_model",    default="meta-llama/Meta-Llama-3-8B-Instruct",
-                   help="Initial policy AND frozen reference π_ref")
-    p.add_argument("--judge_model",   default="Skywork/Skywork-Reward-V2-Llama-3.1-8B-40M")
-    # Data
-    p.add_argument("--dataset_name",  default="HuggingFaceH4/ultrafeedback_binarized")
-    p.add_argument("--num_iterations", type=int, default=3)
-    p.add_argument("--num_prompts",    type=int, default=20000,
-                   help="Prompts per iteration (disjoint slices)")
-    # Generation
-    p.add_argument("--max_new_tokens",    type=int, default=512)
-    p.add_argument("--max_input_tokens",  type=int, default=1024)
-    p.add_argument("--n_completions",     type=int, default=8,
-                   help="Paper uses K=8; best-of-K vs worst-of-K via the judge.")
-    p.add_argument("--temperature",       type=float, default=0.7)
-    p.add_argument("--top_p",             type=float, default=0.9)
-    p.add_argument("--vllm_tp_size",      type=int, default=8)
-    p.add_argument("--vllm_gpu_mem_util", type=float, default=0.90)
-    # Judge
-    p.add_argument("--judge_batch_size",  type=int, default=8)
-    p.add_argument("--judge_max_length",  type=int, default=4096)
-    p.add_argument("--margin_keep_pct",   type=float, default=0.7)
-    # INPO loss
-    p.add_argument("--eta",               type=float, default=7.5e-3,
-                   help="OMD inverse-LR (paper default 7.5e-3)")
-    p.add_argument("--tau",               type=float, default=2.5e-3,
-                   help="KL strength; paper default eta/3 = 2.5e-3. Must satisfy 0 < tau < eta.")
-    # Trainer
-    p.add_argument("--per_device_train_batch_size", type=int, default=2)
-    p.add_argument("--gradient_accumulation_steps", type=int, default=8)
-    p.add_argument("--learning_rate",     type=float, default=1e-6)
-    p.add_argument("--num_train_epochs",  type=int,   default=1)
-    p.add_argument("--max_length",        type=int,   default=1024)
-    # Output
-    p.add_argument("--output_dir",        required=True)
-    p.add_argument("--seed",              type=int, default=42)
-    p.add_argument("--post_iter_hook",    default=None,
-                   help="Optional shell command run (blocking) right after each "
-                        "iteration's checkpoint is saved, before the next "
-                        "iteration's generation starts. {iter_dir} and {iter} "
-                        "are substituted.")
-    return p.parse_args()
+def parse_args(argv=None):
+    return parse_runner("inpo", argv)
 
 
-def main():
-    args = parse_args()
-    if not (0 < args.tau < args.eta):
-        raise ValueError(
-            f"INPO requires 0 < tau < eta; got tau={args.tau}, eta={args.eta}"
-        )
+def main(args=None):
+    if args is None:
+        args = parse_args()
     os.makedirs(args.output_dir, exist_ok=True)
 
     random.seed(args.seed)
@@ -105,8 +60,11 @@ def main():
     for t in range(1, args.num_iterations + 1):
         iter_dir = os.path.join(args.output_dir, f"iter{t}")
         os.makedirs(iter_dir, exist_ok=True)
+        if checkpoint_saved(iter_dir):
+            pi_t = iter_dir
+            continue
 
-        start_idx = (t - 1) * args.num_prompts
+        start_idx = ((t - 1) % (args.prompt_wrap_period or args.num_iterations)) * args.num_prompts
         prompts, instructions, msg_lists = load_prompts(
             args.dataset_name, args.num_prompts, tok, start_idx)
         prompts_for_gen, n_trunc = truncate_prompts(prompts, tok, args.max_input_tokens)
@@ -146,14 +104,16 @@ def main():
         # ──────────────────────────────────────────────────────────────────
         # Phase 2a — score → D_t (HF dataset with prompt/chosen/rejected)
         # ──────────────────────────────────────────────────────────────────
-        d_t = run_score(
-            prompts=prompts, instructions=instructions, message_lists=msg_lists,
-            completions_file=completions_file, iter_dir=iter_dir,
-            judge_model=args.judge_model,
-            margin_keep_pct=args.margin_keep_pct,
-            judge_batch_size=args.judge_batch_size,
-            judge_max_length=args.judge_max_length,
-        )
+        d_t = os.path.join(iter_dir, "preference_data")
+        if not dataset_saved(d_t):
+            d_t = run_score(
+                prompts=prompts, instructions=instructions, message_lists=msg_lists,
+                completions_file=completions_file, iter_dir=iter_dir,
+                judge_model=args.judge_model,
+                margin_keep_pct=args.margin_keep_pct,
+                judge_batch_size=args.judge_batch_size,
+                judge_max_length=args.judge_max_length,
+            )
 
         # ──────────────────────────────────────────────────────────────────
         # Phase 2b — precompute frozen-anchor log-probs
@@ -162,7 +122,7 @@ def main():
         # π_1 = π_ref, so we run precompute once and copy the columns.
         # ──────────────────────────────────────────────────────────────────
         d_t_with_ref = os.path.join(iter_dir, "preference_data_with_ref")
-        if os.path.exists(d_t_with_ref):
+        if dataset_saved(d_t_with_ref):
             print(f"[Phase 2b] cached ref-logp dataset found → skipping precompute")
         else:
             run_precompute_logp(
@@ -175,7 +135,7 @@ def main():
             )
 
         d_t_full = os.path.join(iter_dir, "preference_data_inpo")
-        if os.path.exists(d_t_full):
+        if dataset_saved(d_t_full):
             print(f"[Phase 2b] cached full-logp dataset found → skipping precompute")
         elif t == 1:
             # π_t = π_ref ⇒ Δ_t = Δ_ref. Just duplicate the columns under the t-side names.

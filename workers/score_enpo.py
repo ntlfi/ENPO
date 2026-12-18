@@ -50,28 +50,18 @@ Also writes <output_dataset_dir>/judge_stats.json with label distributions and
 per-response reward stats.
 """
 import argparse
-import gc
 import json
 import os
 import sys
 from datetime import timedelta
 
 import numpy as np
-import torch
 from accelerate import Accelerator, InitProcessGroupKwargs
-from accelerate.utils import gather_object
 from datasets import load_from_disk
-from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-
-def cleanup_gpu(*objects):
-    for obj in objects:
-        del obj
-    gc.collect()
-    torch.cuda.synchronize()
-    torch.cuda.empty_cache()
+from workers.score import score_rows
 
 
 def parse_args():
@@ -86,81 +76,18 @@ def parse_args():
 
 
 def score_triples(args, ds, accelerator, n_z):
-    """Return r_y, r_yp lists (length N) and r_z lists-of-lists (N × n_z).
-
-    Each row contributes (2 + n_z) responses to score: y, y', and z[0..n_z-1].
-    Sharded across ranks; each rank's forward passes touch ~N(2+n_z)/world rows.
-    """
-    if accelerator.is_main_process:
-        print(f"\n[Judge] Loading {args.judge_model} on {accelerator.num_processes} ranks "
-              f"(n_z={n_z} → {2 + n_z} scores/row)", flush=True)
-
-    rank  = accelerator.process_index
-    world = accelerator.num_processes
-    N     = len(ds)
-    my_indices = list(range(rank, N, world))
-
-    judge_tokenizer = AutoTokenizer.from_pretrained(args.judge_model)
-    if judge_tokenizer.pad_token is None:
-        judge_tokenizer.pad_token = judge_tokenizer.eos_token
-
-    judge_model = AutoModelForSequenceClassification.from_pretrained(
-        args.judge_model,
-        torch_dtype=torch.bfloat16,
-        num_labels=1,
-        attn_implementation="sdpa",
-    ).to(accelerator.device)
-    judge_model.eval()
-
-    # Flatten (2 + n_z) responses per row in stable (i, slot) order.
-    # slot ∈ {"y", "yp", "z0", ..., "z{n_z-1}"}; re-assembled after scoring.
-    flat = []
-    for i in my_indices:
+    """Score y, y′ and every z in order, preserving the sample roles."""
+    def get_row(i):
         row = ds[i]
-        msgs = json.loads(row["messages_json"])
-        z_list = row["z"]
-        if not isinstance(z_list, (list, tuple)):
-            # Back-compat: if upstream stored z as a string (legacy n_z=1).
-            z_list = [z_list]
-        if len(z_list) != n_z:
-            raise ValueError(
-                f"row {i}: z has length {len(z_list)} but --n_z={n_z}")
-        slots = [("y", row["chosen"]), ("yp", row["rejected"])]
-        slots.extend((f"z{j}", z_list[j]) for j in range(n_z))
-        for slot, resp in slots:
-            full = msgs + [{"role": "assistant", "content": resp}]
-            text = judge_tokenizer.apply_chat_template(full, tokenize=False)
-            flat.append((i, slot, text))
+        z = row["z"]
+        if not isinstance(z, (list, tuple)):
+            z = [z]  # Legacy single reference stored as a string.
+        if len(z) != n_z:
+            raise ValueError(f"row {i}: z has length {len(z)} but expected {n_z}")
+        return json.loads(row["messages_json"]), [row["chosen"], row["rejected"], *z]
 
-    flat_scores = [0.0] * len(flat)
-    for batch_start in range(0, len(flat), args.judge_batch_size):
-        batch = flat[batch_start : batch_start + args.judge_batch_size]
-        texts = [t for _, _, t in batch]
-        enc = judge_tokenizer(
-            texts, return_tensors="pt", padding=True,
-            truncation=True, max_length=args.judge_max_length,
-        ).to(accelerator.device)
-        with torch.no_grad():
-            logits = judge_model(**enc).logits.squeeze(-1)
-        for j, score in enumerate(logits.float().cpu().tolist()):
-            flat_scores[batch_start + j] = score
-
-    cleanup_gpu(judge_model, judge_tokenizer)
-
-    # Re-assemble per-row tuples. (2 + n_z) slots in fixed order y, yp, z0..z_{n_z-1}.
-    stride = 2 + n_z
-    local = []
-    for offset, i in enumerate(my_indices):
-        chunk = flat_scores[offset * stride : (offset + 1) * stride]
-        r_y, r_yp = chunk[0], chunk[1]
-        r_z_vec  = chunk[2:]
-        local.append((i, r_y, r_yp, r_z_vec))
-
-    all_paired = sorted(gather_object(local), key=lambda x: x[0])
-    r_y_list   = [t[1] for t in all_paired]
-    r_yp_list  = [t[2] for t in all_paired]
-    r_z_lists  = [t[3] for t in all_paired]   # list of length-n_z lists
-    return r_y_list, r_yp_list, r_z_lists
+    scores = score_rows(args, accelerator, len(ds), get_row)
+    return [s[0] for s in scores], [s[1] for s in scores], [s[2:] for s in scores]
 
 
 def main():
@@ -181,6 +108,8 @@ def main():
             f"Dataset {args.triples_dataset_dir} missing columns: {missing}")
 
     # Infer n_z from the first row's z (List[str]) length.
+    if not len(ds):
+        raise ValueError("Cannot score an empty triple dataset")
     first_z = ds[0]["z"]
     if isinstance(first_z, (list, tuple)):
         n_z = len(first_z)

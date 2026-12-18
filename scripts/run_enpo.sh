@@ -9,7 +9,6 @@ exec bash "$(dirname -- "${BASH_SOURCE[0]}")/run.sh" enpo \
     --output_dir ./outputs/enpo \
     --num_iterations 3 \
     --num_prompts 20000 \
-    --m_train_per_iter 20000 \
     --max_new_tokens 512 \
     --max_input_tokens 1024 \
     --n_completions 2 \

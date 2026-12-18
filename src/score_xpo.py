@@ -3,7 +3,7 @@ import json
 import os
 import subprocess
 
-from src.env import LLM_TRAIN_ACCEL, resolve_num_processes, hf_offline_env, REPO_ROOT
+from src.env import REPO_ROOT, accelerate_prefix, hf_offline_env
 
 
 WORKER_SCORE_XPO = os.path.join(REPO_ROOT, "workers", "score_xpo.py")
@@ -26,15 +26,10 @@ def run_score_xpo(prompts, instructions, message_lists,
         }, f)
 
     env = hf_offline_env()
-    num_processes = resolve_num_processes(num_processes, env)
 
-    print(f"\n[Phase 2a] XPO score ({judge_model.split('/')[-1]}) — "
-          f"accelerate launch ({num_processes} GPUs)", flush=True)
+    print(f"\n[Phase 2a] XPO score ({judge_model.split('/')[-1]})", flush=True)
     subprocess.run([
-        LLM_TRAIN_ACCEL, "launch",
-        "--num_processes", str(num_processes),
-        "--num_machines",  "1",
-        "--mixed_precision", "bf16",
+        *accelerate_prefix(num_processes, env),
         WORKER_SCORE_XPO,
         "--judge_model",            judge_model,
         "--prompts_file",           prompts_file,

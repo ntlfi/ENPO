@@ -1,0 +1,44 @@
+name: Tiny model training
+
+on:
+  push:
+    paths:
+      - 'train.py'
+      - 'src/**'
+      - 'runners/**'
+      - 'workers/**'
+      - 'configs/**'
+      - 'requirements/requirements-cpu.txt'
+      - 'tests/smoke_training.py'
+      - '.github/workflows/training.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        methods: ['denpo', 'inpo xpo', 'onpo sppo iterative_dpo']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements/requirements-cpu.txt
+      - run: python -m pip install -r requirements/requirements-cpu.txt
+      - name: Check optimizer steps and checkpoint reloads
+        if: matrix.methods == 'denpo'
+        run: python tests/smoke_training.py
+      - name: Run complete offline training loops
+        env:
+          METHODS: ${{ matrix.methods }}
+        run: |
+          for method in $METHODS; do
+            python train.py "$method" --demo
+          done

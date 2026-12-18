@@ -17,7 +17,6 @@ exec bash "$(dirname -- "${BASH_SOURCE[0]}")/run.sh" xpo \
     --judge_batch_size 8 \
     --margin_keep_pct 0.7 \
     --beta 0.05 \
-    --alpha_schedule 1e-5,5e-6,0 \
     --per_device_train_batch_size 2 \
     --gradient_accumulation_steps 8 \
     --learning_rate 1e-6 \

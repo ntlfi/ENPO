@@ -22,28 +22,18 @@ Output (under --output_dir):
     judge_stats.json
 """
 import argparse
-import gc
 import json
 import os
 import sys
 from datetime import timedelta
 
 import numpy as np
-import torch
 from accelerate import Accelerator, InitProcessGroupKwargs
-from accelerate.utils import gather_object
 from datasets import Dataset
-from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-
-def cleanup_gpu(*objects):
-    for obj in objects:
-        del obj
-    gc.collect()
-    torch.cuda.synchronize()
-    torch.cuda.empty_cache()
+from workers.score import score_rows
 
 
 def parse_args():
@@ -62,66 +52,18 @@ def parse_args():
 
 
 def score_all_completions(args, message_lists, completions_pi, completions_ref, accelerator):
-    """Returns scores_pi and scores_ref, each list[N][K] in original order."""
-    if accelerator.is_main_process:
-        print(f"\n[Judge] Loading {args.judge_model} on {accelerator.num_processes} ranks", flush=True)
+    """Score both pools together, then split at each row's policy boundary."""
+    if len(completions_pi) != len(message_lists) or len(completions_ref) != len(message_lists):
+        raise ValueError("Expected policy and reference completions for every prompt")
 
-    rank  = accelerator.process_index
-    world = accelerator.num_processes
-    my_indices = list(range(rank, len(message_lists), world))
+    def get_row(i):
+        return message_lists[i], completions_pi[i] + completions_ref[i]
 
-    judge_tokenizer = AutoTokenizer.from_pretrained(args.judge_model)
-    if judge_tokenizer.pad_token is None:
-        judge_tokenizer.pad_token = judge_tokenizer.eos_token
-
-    judge_model = AutoModelForSequenceClassification.from_pretrained(
-        args.judge_model,
-        torch_dtype=torch.bfloat16,
-        num_labels=1,
-        attn_implementation="sdpa",
-    ).to(accelerator.device)
-    judge_model.eval()
-
-    # Flatten: for each assigned prompt, score 8 from π and 8 from π_ref.
-    flat = []  # (i, source, k, formatted_text); source ∈ {"pi", "ref"}
-    for i in my_indices:
-        msgs = message_lists[i]
-        for k, comp in enumerate(completions_pi[i]):
-            full = msgs + [{"role": "assistant", "content": comp}]
-            text = judge_tokenizer.apply_chat_template(full, tokenize=False)
-            flat.append((i, "pi", k, text))
-        for k, comp in enumerate(completions_ref[i]):
-            full = msgs + [{"role": "assistant", "content": comp}]
-            text = judge_tokenizer.apply_chat_template(full, tokenize=False)
-            flat.append((i, "ref", k, text))
-
-    flat_scores = [0.0] * len(flat)
-    for batch_start in range(0, len(flat), args.judge_batch_size):
-        batch = flat[batch_start : batch_start + args.judge_batch_size]
-        texts = [t for _, _, _, t in batch]
-        enc = judge_tokenizer(
-            texts, return_tensors="pt", padding=True,
-            truncation=True, max_length=args.judge_max_length,
-        ).to(accelerator.device)
-        with torch.no_grad():
-            logits = judge_model(**enc).logits.squeeze(-1)
-        for j, score in enumerate(logits.float().cpu().tolist()):
-            flat_scores[batch_start + j] = score
-
-    cleanup_gpu(judge_model, judge_tokenizer)
-
-    Kpi  = len(completions_pi[0])  if completions_pi  else 0
-    Kref = len(completions_ref[0]) if completions_ref else 0
-    Ktotal = Kpi + Kref
-
-    local = []
-    for offset, i in enumerate(my_indices):
-        block = flat_scores[offset * Ktotal : (offset + 1) * Ktotal]
-        local.append((i, block[:Kpi], block[Kpi:]))
-
-    all_paired = sorted(gather_object(local), key=lambda x: x[0])
-    scores_pi  = [b for _, b, _ in all_paired]
-    scores_ref = [b for _, _, b in all_paired]
+    scores = score_rows(args, accelerator, len(message_lists), get_row)
+    scores_pi, scores_ref = [], []
+    for pool, row in zip(completions_pi, scores, strict=True):
+        scores_pi.append(row[:len(pool)])
+        scores_ref.append(row[len(pool):])
     return scores_pi, scores_ref
 
 
@@ -130,7 +72,9 @@ def build_xpo_pairs(prompts, comps_pi, comps_ref, scs_pi, scs_ref, keep_pct):
     with the largest |score margin|. Tag whichever is from π_ref as τ̃."""
     pairs = []
     skipped = 0
-    for prompt, cp, cr, sp, sr in zip(prompts, comps_pi, comps_ref, scs_pi, scs_ref):
+    for prompt, cp, cr, sp, sr in zip(prompts, comps_pi, comps_ref, scs_pi, scs_ref, strict=True):
+        if len(cp) != len(sp) or len(cr) != len(sr):
+            raise ValueError("Expected one reward per completion")
         if not sp or not sr:
             skipped += 1
             continue
@@ -161,6 +105,8 @@ def build_xpo_pairs(prompts, comps_pi, comps_ref, scs_pi, scs_ref, keep_pct):
         })
 
     n_before = len(pairs)
+    if not n_before:
+        raise ValueError("No non-tied XPO pairs. Try more prompts or completions.")
     if 0.0 < keep_pct < 1.0 and pairs:
         pairs.sort(key=lambda x: x["margin"], reverse=True)
         pairs = pairs[: max(1, int(round(len(pairs) * keep_pct)))]

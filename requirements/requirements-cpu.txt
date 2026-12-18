@@ -1,0 +1,8 @@
+# Tiny demos and single-process CPU training. No vLLM or DeepSpeed required.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.11.0+cpu ; sys_platform == "linux" and platform_machine == "x86_64"
+torch==2.11.0 ; sys_platform != "linux" or platform_machine != "x86_64"
+transformers==5.6.2
+datasets==4.8.4
+accelerate==1.13.0
+numpy==2.4.3

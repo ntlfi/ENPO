@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Check Python syntax
-        run: python -m compileall -q src workers runners
+        run: python -m compileall -q src workers runners train.py
       - name: Test runtime configuration
         run: python -m unittest discover -s tests -v
       - name: Check shell launchers

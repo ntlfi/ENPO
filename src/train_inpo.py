@@ -2,7 +2,7 @@
 import os
 import subprocess
 
-from src.env import LLM_TRAIN_ACCEL, resolve_num_processes, hf_offline_env, REPO_ROOT
+from src.env import REPO_ROOT, accelerate_prefix, hf_offline_env
 
 
 WORKER_TRAIN_INPO = os.path.join(REPO_ROOT, "workers", "train_inpo.py")
@@ -31,15 +31,11 @@ def run_train_inpo(
     AND logp_t_* columns added by run_precompute_logp.
     """
     env = hf_offline_env()
-    num_processes = resolve_num_processes(num_processes, env)
 
     print(f"\n[Train INPO] policy={policy_path}, η={eta}, τ={tau}", flush=True)
 
     cmd = [
-        LLM_TRAIN_ACCEL, "launch",
-        "--num_processes", str(num_processes),
-        "--num_machines",  "1",
-        "--mixed_precision", "bf16",
+        *accelerate_prefix(num_processes, env),
         WORKER_TRAIN_INPO,
         "--policy_path",                 policy_path,
         "--preference_data_dir",         preference_data_dir,

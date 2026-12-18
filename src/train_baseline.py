@@ -3,12 +3,13 @@ import math
 import os
 import subprocess
 
-from src.env import LLM_TRAIN_ACCEL, REPO_ROOT, hf_offline_env, resolve_num_processes
+from src.env import REPO_ROOT, accelerate_prefix, hf_offline_env
 
 
-def add_training_options(parser):
+def add_training_options(parser, *, include_method=True):
     """The runner and worker accept the same training options."""
-    parser.add_argument("--method", choices=("iterative_dpo", "onpo", "sppo"), required=True)
+    if include_method:
+        parser.add_argument("--method", choices=("iterative_dpo", "onpo", "sppo"), required=True)
     parser.add_argument("--beta", type=float, help="Iterative DPO coefficient")
     parser.add_argument("--eta", type=float, help="ONPO or SPPO step size")
     parser.add_argument("--per_device_train_batch_size", type=int, default=2)
@@ -34,9 +35,7 @@ def validate_training_options(parser, args):
 def run_train_baseline(args, *, policy_path, preference_data_dir, output_dir, wandb_run_name):
     env = hf_offline_env()
     cmd = [
-        LLM_TRAIN_ACCEL, "launch",
-        "--num_processes", str(resolve_num_processes(env=env)),
-        "--num_machines", "1", "--mixed_precision", "bf16",
+        *accelerate_prefix(env=env),
         os.path.join(REPO_ROOT, "workers", "train_baseline.py"),
         "--policy_path", policy_path,
         "--preference_data_dir", preference_data_dir,

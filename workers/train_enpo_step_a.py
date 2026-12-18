@@ -34,120 +34,28 @@ Run via:
         --num_train_epochs 1
 """
 import argparse
-import gc
-import os
-import sys
-from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
-from typing import Any, Dict, List
+import sys
 
 import torch
-import torch.nn.functional as F
-from accelerate import Accelerator, InitProcessGroupKwargs
-from datasets import load_from_disk
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    Trainer,
-    TrainingArguments,
-)
-from transformers.integrations.deepspeed import unset_hf_deepspeed_config
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from workers.precompute_logp import response_logp as _sum_logp
+from workers.train_common import PairCollator, PairTrainer, train_pairs
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Encoding (matches workers/precompute_logp.py)
-# ──────────────────────────────────────────────────────────────────────────────
-def encode_pair(tokenizer, prompt: str, response: str, max_length: int):
-    prompt_ids   = tokenizer(prompt,   add_special_tokens=False)["input_ids"]
-    response_ids = tokenizer(response, add_special_tokens=False)["input_ids"]
-    if tokenizer.eos_token_id is not None and (
-        not response_ids or response_ids[-1] != tokenizer.eos_token_id
-    ):
-        response_ids = response_ids + [tokenizer.eos_token_id]
-
-    overflow = len(prompt_ids) + len(response_ids) - max_length
-    if overflow > 0:
-        prompt_ids = prompt_ids[overflow:]
-
-    input_ids = prompt_ids + response_ids
-    attn_mask = [1] * len(input_ids)
-    resp_mask = [0] * len(prompt_ids) + [1] * len(response_ids)
-    return input_ids, attn_mask, resp_mask
+class ENPOStepACollator(PairCollator):
+    def __init__(self, tokenizer, max_length=1024, include_prox=True):
+        columns = (
+            "logp_ref_chosen", "logp_ref_rejected",
+            "logp_t_chosen", "logp_t_rejected",
+            "label_chosen", "label_rejected",
+        )
+        super().__init__(tokenizer, columns, max_length, include_prox=include_prox)
 
 
-@dataclass
-class ENPOStepACollator:
-    tokenizer: Any
-    max_length: int = 1024
-    include_prox: bool = True   # set False when α=0 to skip prox encoding entirely
-
-    def __call__(self, features: List[Dict[str, Any]]) -> Dict[str, torch.Tensor]:
-        chosen_pack   = [encode_pair(self.tokenizer, f["prompt"], f["chosen"],   self.max_length) for f in features]
-        rejected_pack = [encode_pair(self.tokenizer, f["prompt"], f["rejected"], self.max_length) for f in features]
-
-        def pad(pack):
-            L = max(len(x[0]) for x in pack)
-            ids, am, rm = [], [], []
-            pad_id = self.tokenizer.pad_token_id
-            for x in pack:
-                pad_n = L - len(x[0])
-                ids.append(list(x[0]) + [pad_id] * pad_n)
-                am.append(list(x[1]) + [0] * pad_n)
-                rm.append(list(x[2]) + [0] * pad_n)
-            return (
-                torch.tensor(ids, dtype=torch.long),
-                torch.tensor(am,  dtype=torch.long),
-                torch.tensor(rm,  dtype=torch.long),
-            )
-
-        c_ids, c_am, c_rm = pad(chosen_pack)
-        r_ids, r_am, r_rm = pad(rejected_pack)
-
-        out = {
-            "chosen_input_ids":      c_ids,
-            "chosen_attention_mask": c_am,
-            "chosen_response_mask":  c_rm,
-            "rejected_input_ids":      r_ids,
-            "rejected_attention_mask": r_am,
-            "rejected_response_mask":  r_rm,
-            "logp_ref_chosen":   torch.tensor([f["logp_ref_chosen"]   for f in features], dtype=torch.float32),
-            "logp_ref_rejected": torch.tensor([f["logp_ref_rejected"] for f in features], dtype=torch.float32),
-            "logp_t_chosen":     torch.tensor([f["logp_t_chosen"]     for f in features], dtype=torch.float32),
-            "logp_t_rejected":   torch.tensor([f["logp_t_rejected"]   for f in features], dtype=torch.float32),
-            "label_chosen":      torch.tensor([f["label_chosen"]      for f in features], dtype=torch.float32),
-            "label_rejected":    torch.tensor([f["label_rejected"]    for f in features], dtype=torch.float32),
-        }
-
-        if self.include_prox:
-            prox_pack = [encode_pair(self.tokenizer, f["prox_prompt"], f["prox_response"], self.max_length) for f in features]
-            p_ids, p_am, p_rm = pad(prox_pack)
-            out["prox_input_ids"]      = p_ids
-            out["prox_attention_mask"] = p_am
-            out["prox_response_mask"]  = p_rm
-
-        return out
-
-
-def _sum_logp(model, input_ids, attention_mask, response_mask):
-    """Return (B,) tensor of summed log-probs over response tokens only.
-    With gradients (the policy is trainable here)."""
-    out = model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
-    logits = out.logits.float()
-    shift_logits = logits[:, :-1, :]
-    shift_labels = input_ids[:, 1:]
-    shift_resp   = response_mask[:, 1:].float()
-    log_probs = F.log_softmax(shift_logits, dim=-1)
-    token_lp  = log_probs.gather(2, shift_labels.unsqueeze(-1)).squeeze(-1)
-    return (token_lp * shift_resp).sum(dim=1)
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Custom trainer
-# ──────────────────────────────────────────────────────────────────────────────
-class ENPOStepATrainer(Trainer):
+class ENPOStepATrainer(PairTrainer):
     """OMD squared loss + on-policy forward-KL proximal term."""
 
     def __init__(self, *, eta: float, tau: float, alpha: float, **kwargs):
@@ -227,15 +135,7 @@ class ENPOStepATrainer(Trainer):
             return loss, {"delta_pi": delta_pi, "h": h, "target": target}
         return loss
 
-    def log(self, logs, *args, **kwargs):
-        if hasattr(self, "log_metrics_buffer"):
-            logs = {**logs, **self.log_metrics_buffer}
-        super().log(logs, *args, **kwargs)
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Argparse + main
-# ──────────────────────────────────────────────────────────────────────────────
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--policy_path",          required=True)
@@ -261,98 +161,11 @@ def parse_args():
 
 def main():
     args = parse_args()
-    init_kwargs = InitProcessGroupKwargs(timeout=timedelta(hours=2))
-    accelerator = Accelerator(kwargs_handlers=[init_kwargs])
-
-    if accelerator.is_main_process:
-        os.makedirs(args.output_dir, exist_ok=True)
-    accelerator.wait_for_everyone()
-
-    dataset = load_from_disk(args.preference_data_dir)
-    required_pref = {
-        "prompt", "chosen", "rejected",
-        "label_chosen", "label_rejected",
-        "logp_ref_chosen", "logp_ref_rejected",
-        "logp_t_chosen",   "logp_t_rejected",
-    }
-    missing = required_pref - set(dataset.column_names)
-    if missing:
-        raise ValueError(
-            f"Dataset {args.preference_data_dir} missing required columns: {missing}.")
-
-    has_prox = {"prox_prompt", "prox_response"}.issubset(set(dataset.column_names))
-    use_prox = has_prox and args.alpha > 0
-    if args.alpha > 0 and not has_prox:
-        raise ValueError(
-            f"--alpha={args.alpha} > 0 but dataset has no prox_prompt/prox_response columns. "
-            "Runner Phase must build them before training.")
-
-    if accelerator.is_main_process:
-        print(f"\n[ENPO Step A train] dataset = {len(dataset)} rows from {args.preference_data_dir}",
-              flush=True)
-        print(f"[ENPO Step A train] policy   = {args.policy_path}", flush=True)
-        print(f"[ENPO Step A train] η = {args.eta}, τ = {args.tau}, α = {args.alpha}, "
-              f"weights w_ref={args.tau/args.eta:.4f}, w_t={(args.eta-args.tau)/args.eta:.4f}, "
-              f"target = (label_chosen - label_rejected) / eta ∈ [{-1.0/args.eta:.3f}, {1.0/args.eta:.3f}], "
-              f"prox_active={use_prox}",
-              flush=True)
-
-    tokenizer = AutoTokenizer.from_pretrained(args.policy_path)
-    if tokenizer.pad_token_id is None:
-        tokenizer.pad_token_id = tokenizer.eos_token_id
-
-    model = AutoModelForCausalLM.from_pretrained(
-        args.policy_path, torch_dtype=torch.bfloat16, attn_implementation="sdpa")
-    model.config.use_cache = False
-
-    deepspeed_cfg = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "configs", "deepspeed_z3.json",
+    train_pairs(
+        args, ENPOStepATrainer, ENPOStepACollator,
+        collator_kwargs={"include_prox": args.alpha > 0},
+        eta=args.eta, tau=args.tau, alpha=args.alpha,
     )
-
-    training_args = TrainingArguments(
-        output_dir=args.output_dir,
-        num_train_epochs=args.num_train_epochs,
-        per_device_train_batch_size=args.per_device_train_batch_size,
-        gradient_accumulation_steps=args.gradient_accumulation_steps,
-        learning_rate=args.learning_rate,
-        lr_scheduler_type=args.lr_scheduler_type,
-        warmup_ratio=args.warmup_ratio,
-        bf16=True,
-        gradient_checkpointing=True,
-        gradient_checkpointing_kwargs={"use_reentrant": False},
-        logging_steps=args.logging_steps,
-        save_strategy="no",
-        report_to="wandb",
-        run_name=args.wandb_run_name or f"enpo-stepa-{Path(args.output_dir).name}",
-        deepspeed=deepspeed_cfg,
-        remove_unused_columns=False,
-        seed=args.seed,
-        data_seed=args.seed,
-    )
-
-    collator = ENPOStepACollator(tokenizer=tokenizer, max_length=args.max_length, include_prox=use_prox)
-    trainer  = ENPOStepATrainer(
-        eta=args.eta,
-        tau=args.tau,
-        alpha=args.alpha,
-        model=model,
-        args=training_args,
-        train_dataset=dataset,
-        data_collator=collator,
-    )
-
-    trainer.train()
-    trainer.save_model(args.output_dir)
-    if accelerator.is_main_process:
-        tokenizer.save_pretrained(args.output_dir)
-    accelerator.wait_for_everyone()
-
-    del model, trainer
-    gc.collect()
-    torch.cuda.synchronize()
-    torch.cuda.empty_cache()
-    unset_hf_deepspeed_config()
 
 
 if __name__ == "__main__":
