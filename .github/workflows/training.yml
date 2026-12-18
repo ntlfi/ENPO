@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        methods: ['denpo', 'inpo xpo', 'onpo sppo iterative_dpo']
+        method: [denpo, inpo, xpo, iterative_dpo, onpo, sppo]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,12 +33,19 @@ jobs:
           cache-dependency-path: requirements/requirements-cpu.txt
       - run: python -m pip install -r requirements/requirements-cpu.txt
       - name: Check optimizer steps and checkpoint reloads
-        if: matrix.methods == 'denpo'
+        if: matrix.method == 'denpo'
         run: python tests/smoke_training.py
-      - name: Run complete offline training loops
+      - name: Train for two iterations and resume the saved run
         env:
-          METHODS: ${{ matrix.methods }}
+          METHOD: ${{ matrix.method }}
         run: |
-          for method in $METHODS; do
-            python train.py "$method" --demo
-          done
+          python train.py "$METHOD" --demo --iterations 2
+          output="outputs/demo/$METHOD/seed2/iter2"
+          case "$METHOD" in
+            denpo|onpo) output="$output/policy" ;;
+          esac
+          test -s "$output/model.safetensors"
+          test -s "$output/tokenizer.json"
+          timestamp=$(stat -c %y "$output/model.safetensors")
+          python train.py "$METHOD" --demo --iterations 2 --resume
+          test "$timestamp" = "$(stat -c %y "$output/model.safetensors")"

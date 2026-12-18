@@ -14,7 +14,7 @@
   <a href="https://arxiv.org/abs/2606.01382">arXiv version</a><br>
   <a href="#results">Results</a> &nbsp;·&nbsp;
   <a href="#explore-the-results">Interactive&nbsp;report</a> &nbsp;·&nbsp;
-  <strong><a href="TRAINING.md">Train&nbsp;DENPO</a></strong> &nbsp;·&nbsp;
+  <strong><a href="#training">Start&nbsp;training</a></strong> &nbsp;·&nbsp;
   <a href="#citation">Cite</a> &nbsp;·&nbsp;
   <a href="assets/enpo-share.png">Share&nbsp;graphic</a>
 </p>
@@ -122,16 +122,27 @@ python scripts/report_results.py --html enpo.html
 
 ## Training
 
-Preview a Qwen run with Bash before installing any training dependencies.
+Use [train.py](train.py) for **DENPO**, **INPO**, **XPO**, **iterative DPO**,
+**ONPO** and **SPPO**. Change the method name to switch algorithms.
+
+Try a complete training iteration in a fresh Python 3.11 environment.
+The demo trains a tiny random policy on eight local prompts using a tiny
+reward model. It saves checkpoints and needs no GPU or model downloads.
 
 ```bash
-DRY_RUN=1 bash scripts/run_qwen3.sh enpo
+python -m pip install -r requirements/requirements-cpu.txt
+python train.py denpo --demo
 ```
 
-The [training guide](TRAINING.md) covers setup, [Llama and Qwen runs](TRAINING.md#run-denpo),
-[baselines](TRAINING.md#baselines) and [ablations](TRAINING.md#ablations).
-The paper analyzes ENPO and BENPO. The [implementation](algos/enpo_implementation.md)
-runs Direct ENPO under the name `enpo`.
+After [GPU setup](TRAINING.md#setup), choose a method and a model.
+Add `--dry-run` to inspect any configuration before installing dependencies.
+
+```bash
+python train.py denpo --model qwen3 --gpus 8
+python train.py inpo --model qwen3 --gpus 8
+```
+
+[All methods](TRAINING.md#baselines) · [Custom models and data](TRAINING.md#custom-runs) · [Ablations](TRAINING.md#ablations) · [Implementation](algos/enpo_implementation.md)
 
 ## Citation
 

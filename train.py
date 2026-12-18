@@ -75,6 +75,7 @@ def parse(argv):
     model = MODELS.get(profile.model, profile.model)
     p = runner_parser(runner, recipe=True)
     p.prog = f"train.py {method}"
+    p.usage = "%(prog)s [--demo] [--model MODEL] [--gpus N] [--output DIR] [options]"
     p.description = "Choose llama, qwen3, a Hugging Face model ID or a local checkpoint. Hyphens and underscores both work."
     launch = p.add_argument_group("launch")
     launch.add_argument("--demo", action="store_true", help="Run a tiny offline CPU training example")

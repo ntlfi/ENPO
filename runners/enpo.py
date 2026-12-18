@@ -275,7 +275,13 @@ def main(args=None):
     for t in range(1, args.num_iterations + 1):
         iter_dir = os.path.join(args.output_dir, f"iter{t}")
         os.makedirs(iter_dir, exist_ok=True)
-        policy_dir    = os.path.join(iter_dir, "policy")
+        policy_dir = os.path.join(iter_dir, "policy")
+        explorer_dir = os.path.join(iter_dir, "adversary")
+        if checkpoint_saved(policy_dir) and (args.no_explorer or checkpoint_saved(explorer_dir)):
+            pi_t = policy_dir
+            pi_t_hat = policy_dir if args.no_explorer else explorer_dir
+            accumulated_shards.append(os.path.join(iter_dir, "buffer_shard_with_ref"))
+            continue
 
         slice_idx = t - 1
         if args.prompt_wrap_period is not None:

@@ -1,13 +1,14 @@
 # Iterative DPO, ONPO and SPPO
 
-Run these commands from the repository root after [setting up training](../TRAINING.md#setup).
-Each starts a separate seed-2 Llama-3-8B-Instruct run. Prefix a command with
-`DRY_RUN=1` to inspect it without starting training.
+Run these commands from the repository root after [GPU setup](../TRAINING.md#setup).
+Each starts a seed-2 Llama-3-8B-Instruct run. Add `--dry-run` to preview
+the settings or use `--model qwen3` for Qwen. To try a
+[CPU demo](../TRAINING.md#cpu-demo), run `python train.py onpo --demo`.
 
 ```bash
-bash scripts/run_baseline.sh iterative_dpo
-bash scripts/run_baseline.sh onpo
-bash scripts/run_baseline.sh sppo
+python train.py iterative_dpo --model llama --gpus 8
+python train.py onpo --model llama --gpus 8
+python train.py sppo --model llama --gpus 8
 ```
 
 Each round starts with 20,000 fresh UltraFeedback prompts. The policy generates
@@ -19,15 +20,15 @@ round on the same pairs.
 
 | Recipe | Parameter | Frozen anchor for each update | Final checkpoint |
 | --- | --- | --- | --- |
-| `iterative_dpo` | β = 0.05 | Initial model throughout training | `outputs/iterative_dpo/iter3/` |
-| `onpo` | η = 1066.6667 | Previous auxiliary policy, then the updated auxiliary policy | `outputs/onpo/iter3/policy/` |
-| `sppo` | η = 1000 | Current sampling policy | `outputs/sppo/iter3/` |
+| `iterative_dpo` | β = 0.05 | Initial model throughout training | `outputs/llama/iterative_dpo/seed2/iter3/` |
+| `onpo` | η = 1066.6667 | Previous auxiliary policy, then the updated auxiliary policy | `outputs/llama/onpo/seed2/iter3/policy/` |
+| `sppo` | η = 1000 | Current sampling policy | `outputs/llama/sppo/seed2/iter3/` |
 
 The [runner](../runners/baseline.py) caches generations, pairs, anchor log
-probabilities and checkpoints. Use a fresh `--output_dir` for every change
-of seed, model or settings. For extensions beyond the first three rounds,
-`--prompt_wrap_period 3` cycles through those prompt slices with fresh
-responses each time.
+probabilities and checkpoints. Repeat the same command with `--resume` to
+reuse completed stages. Use a fresh `--output` when changing any settings.
+For longer runs, `--prompt-wrap-period 3` cycles through the first three
+prompt slices with fresh responses each time.
 
 ## Update rules
 
@@ -53,27 +54,27 @@ sizes and also run ONPO at its original setting of 100, use separate outputs.
 
 ```bash
 for step in 133.3333 266.6667 533.3333 1066.6667 100; do
-    bash scripts/run_baseline.sh onpo --eta "$step" --output_dir "outputs/onpo_$step"
+    python train.py onpo --model llama --gpus 8 --eta "$step" --output "outputs/onpo_$step"
 done
 ```
 
 ## Optional SPPO comparison with PairRM
 
-The separate `sppo_pairrm` recipe follows the [SPPO reference implementation](https://github.com/uclaml/SPPO)
+The optional `sppo --oracle pairrm` recipe follows the [SPPO reference implementation](https://github.com/uclaml/SPPO)
 more closely. It uses `llm-blender/PairRM`, five samples, no margin filter,
 RMSprop at `5e-7`, linear decay with 10% warmup and global batch size 64.
 The training prompts, trainer and sum of the two squared residuals remain
 shared with the experiments above. Changes in the oracle, sampling and
 optimizer all affect this comparison.
 
-Install the [PairRM dependencies](../requirements/requirements-llm_pairrm.txt)
+PairRM requires CUDA. Install the [PairRM dependencies](../requirements/requirements-llm_pairrm.txt)
 in their own environment and keep `llm_train` active.
 
 ```bash
 conda create -n llm_pairrm python=3.11 -y
 conda run -n llm_pairrm python -m pip install -r requirements/requirements-llm_pairrm.txt
 export LLM_PAIRRM_PYTHON="$(conda run -n llm_pairrm python -c 'import sys; print(sys.executable)')"
-bash scripts/run_baseline.sh sppo_pairrm
+python train.py sppo --model llama --gpus 8 --oracle pairrm
 ```
 
 For Llama this recipe generates up to 2,048 tokens and trains on sequences
@@ -83,5 +84,5 @@ other Qwen3-8B runs, the Qwen variant uses generation and training limits
 of 1,024 and 2,048 tokens, respectively.
 
 ```bash
-bash scripts/run_qwen3.sh sppo_pairrm
+python train.py sppo --model qwen3 --gpus 8 --oracle pairrm
 ```
