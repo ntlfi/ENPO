@@ -11,6 +11,7 @@
 <p align="center">
   <strong><a href="https://openreview.net/pdf?id=MkGCt28yKg">Paper</a></strong> &nbsp;·&nbsp;
   <a href="https://openreview.net/forum?id=MkGCt28yKg">OpenReview</a> &nbsp;·&nbsp;
+  <a href="https://arxiv.org/abs/2606.01382">Earlier arXiv version</a><br>
   <a href="#results">Results</a> &nbsp;·&nbsp;
   <a href="#explore-the-results">Interactive&nbsp;report</a> &nbsp;·&nbsp;
   <strong><a href="TRAINING.md">Train&nbsp;DENPO</a></strong> &nbsp;·&nbsp;
@@ -125,4 +126,4 @@ runs Direct ENPO under the name `enpo`.
 }
 ```
 
-[Citation metadata](CITATION.cff) · [Earlier arXiv version](https://arxiv.org/abs/2606.01382)
+[Citation metadata](CITATION.cff)
