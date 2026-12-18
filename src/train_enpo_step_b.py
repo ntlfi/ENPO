@@ -25,7 +25,7 @@ def run_train_enpo_step_b(
 ):
     """Train ENPO Step B (synthetic-DPO update on the adversarial policy π̂_t).
 
-    `policy_path` = π̂_t starting checkpoint.
+    `policy_path` is the starting checkpoint, either π̂_t or π_t.
     `preference_data_dir` must have {prompt, chosen, rejected, logp_t_chosen,
     logp_t_rejected} where logp_t is π_t's reference log-probabilities.
     """

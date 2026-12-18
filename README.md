@@ -1,149 +1,128 @@
-# ENPO
+<p align="center">
+  <img src="assets/enpo.svg" width="100%" alt="ENPO · ICLR 2027 · Learner and explorer">
+</p>
 
-Minimal training code for the three algorithms used in the paper. ENPO uses
-the single-pair implementation called **Direct ENPO (DENPO)** in the manuscript.
-This release contains training code, configuration, documentation, and CPU
-tests. It excludes evaluation code/results, experiment logs, and checkpoints.
+<h2 align="center">Efficient Exploration for Iterative Nash Preference Optimization</h2>
 
-## 1. Set up the environments
+<p align="center">
+  Tianlong Nan · Xiaopeng Li · Christian Kroer · Tianyi Lin
+</p>
 
-Run these commands from this repository's root. Use Linux, Python 3.11,
-Conda, and NVIDIA GPUs. The paper recipes use eight H100 GPUs. Training and
-vLLM generation require separate environments because their CUDA and
-Transformers versions differ.
+<p align="center">
+  <strong><a href="https://openreview.net/pdf?id=MkGCt28yKg">Paper</a></strong> &nbsp;·&nbsp;
+  <a href="https://openreview.net/forum?id=MkGCt28yKg">OpenReview</a> &nbsp;·&nbsp;
+  <a href="#results">Results</a> &nbsp;·&nbsp;
+  <a href="#explore-the-results">Interactive&nbsp;report</a> &nbsp;·&nbsp;
+  <strong><a href="TRAINING.md">Train&nbsp;DENPO</a></strong> &nbsp;·&nbsp;
+  <a href="#citation">Cite</a> &nbsp;·&nbsp;
+  <a href="assets/enpo-share.png">Share&nbsp;graphic</a>
+</p>
 
-```bash
-conda create -n llm_train python=3.11 -y
-conda run -n llm_train python -m pip install 'torch==2.11.0+cu126' \
-  --index-url https://download.pytorch.org/whl/cu126
-conda run -n llm_train python -m pip install -r requirements/requirements-llm_train.txt
+**What if a language model could learn to challenge its own answers?**
+Direct ENPO (DENPO) trains two policies in turn. The **learner** improves
+from preference comparisons. The **explorer** learns which answers the
+learner has made more likely and proposes alternatives for the next round.
+Its update reuses log probabilities without additional reward-model scores.
 
-conda create -n llm_vllm python=3.11 -y
-conda run -n llm_vllm python -m pip install -r requirements/requirements-llm_vllm.txt
+## Results
 
-conda activate llm_train
-export LLM_VLLM_PYTHON="$(conda run -n llm_vllm python -c 'import sys; print(sys.executable)')"
-hf auth login
-```
+On Llama-3-8B-Instruct, DENPO reaches **58.33%** on AlpacaEval 2,
+**4.64 percentage points** above INPO at their respective best tested
+settings. On Qwen3-8B, the **explorer** reaches **82.90%**, beating the
+learner by **4.03 points** in the same run.
 
-Obtain access to `meta-llama/Meta-Llama-3-8B-Instruct` before running.
-The scripts also download `Skywork/Skywork-Reward-V2-Llama-3.1-8B-40M`
-and `HuggingFaceH4/ultrafeedback_binarized`. Downloads use normal Hugging Face
-authentication, including `HF_TOKEN` when supplied. Use an NVIDIA driver
-compatible with the CUDA 12.6 training and CUDA 13.0 generation stacks.
+![AlpacaEval 2 length-controlled win rates. Llama base 34.83%, INPO 53.69%, DENPO learner 58.33%. Qwen base 71.21%, DENPO learner 78.87%, explorer 82.90%.](results/overview.svg)
 
-The [requirements](requirements/README.md) pin core package versions from
-the source environment. A fresh installation and GPU training run have not
-yet been validated for this reduced release.
+Length-controlled win rates at iteration 3, judged by GPT-4o mini. The
+[Llama sweep](results/README.md#step-size-sweep) compares four settings.
+On both Llama runs with paired checkpoints, the learner outscored the explorer.
 
-## 2. Run an algorithm
+<details>
+<summary><strong>Compare all six methods on AlpacaEval 2, MT-Bench and Arena-Hard</strong></summary>
 
-Keep `llm_train` active and launch one recipe:
+These tables compare iteration 3 with the base model. DENPO, INPO and ONPO
+use the same inverse step size, `9.375e-4`. At this setting INPO scores
+30.24% on Llama, compared with 53.69% at its best setting. SPPO uses
+`1e-3`. Entries with ± give the mean and sample standard deviation over
+three runs. Other entries are single observations. All three metrics use
+GPT-4o mini as judge. Higher is better.
 
-```bash
-bash scripts/run_enpo.sh
-bash scripts/run_inpo.sh
-bash scripts/run_xpo.sh
-```
+### Llama-3-8B-Instruct
 
-Each command starts a separate training run: three iterations with 20,000
-prompts per iteration. To inspect the exact command without running it:
+| Method | AE2-mini LC (%) | MT-Bench | Arena-Hard (%) |
+| --- | ---: | ---: | ---: |
+| Base | 34.83 | 6.64 | 36.40 |
+| DENPO learner | 58.33 ± 1.00 | 7.04 ± 0.09 | 55.10 ± 2.17 |
+| INPO | 30.24 ± 2.40 | 5.38 ± 0.35 | 17.67 ± 5.39 |
+| ONPO | 57.80 | 7.13 | 45.60 |
+| SPPO | 47.46 | 7.13 | 48.60 |
+| Iterative DPO | 53.12 | 6.76 | 54.50 |
+| XPO | 47.06 ± 1.46 | 6.91 ± 0.06 | 45.33 ± 2.57 |
 
-```bash
-DRY_RUN=1 bash scripts/run_enpo.sh
-```
+### Qwen3-8B
 
-Append arguments to override recipe settings. Always use a new output
-directory when changing settings, because runners reuse cached intermediate files.
+| Method | AE2-mini LC (%) | MT-Bench | Arena-Hard (%) |
+| --- | ---: | ---: | ---: |
+| Base | 71.21 | 7.86 | 90.00 |
+| DENPO learner | 78.87 | 8.38 | 91.50 |
+| DENPO explorer | 82.90 | 8.52 | 93.50 |
+| INPO | 78.44 | 8.13 | 92.70 |
+| ONPO | 77.76 | 8.00 | 92.10 |
+| SPPO | 78.12 | 8.19 | 92.50 |
+| Iterative DPO | 76.81 | 8.02 | 92.50 |
+| XPO | 74.89 | 8.18 | 93.20 |
 
-```bash
-bash scripts/run_enpo.sh --seed 1 --output_dir outputs/enpo_seed1
-bash scripts/run_inpo.sh --num_iterations 1 --num_prompts 128 --output_dir outputs/inpo_small
-```
+</details>
 
-The smaller example still requires the configured GPU allocation. To change
-GPU count, set both the training process count and generation parallelism:
+<details>
+<summary><strong>What changes when we turn off the explorer?</strong></summary>
 
-```bash
-LLM_NUM_PROCESSES=2 CUDA_VISIBLE_DEVICES=0,1 \
-  bash scripts/run_inpo.sh --vllm_tp_size 2 --output_dir outputs/inpo_2gpu
-```
+On Llama at iteration 2, the learner reached **56.22%** with the explorer
+and **49.44%** without it, with SFT enabled in both cases. In the first
+round using a trained explorer, its response beat all five learner samples
+on 22.7% of prompts in the measured full run. A separate learner draw did
+so on 15.8% in the SFT-only run.
 
-Choose model and batch sizes that fit your devices; this is a configuration
-example, not a validated two-GPU memory budget.
+[Four ablations](results/README.md#llama-ablations) · [Explorer diagnostics](algos/explorer_coverage.md)
 
-| Recipe | Final policy checkpoint |
-| --- | --- |
-| ENPO | `outputs/enpo/iter3/policy/` |
-| INPO | `outputs/inpo/iter3/` |
-| XPO | `outputs/xpo/iter3/` |
+</details>
 
-ENPO also saves `iterN/adversary/`. All runners save intermediate generations,
-datasets, and iteration checkpoints under their output directory. W&B logging
-is disabled by default; set `WANDB_MODE=online` to enable it.
+[Benchmark CSV](results/benchmarks.csv) · [Evaluation settings](results/README.md) · [Sampling and compute costs](results/README.md#sampling-budgets)
 
-## 3. Configure the paper settings
+## Explore the results
 
-ENPO's recipe uses one Step A response from each policy, two fresh Step B
-candidates, four comparator responses, and no replay buffer. INPO samples
-8 candidates per prompt; XPO samples 8 from each policy.
-
-The paper's inverse stepsize `1/η` is `--eta` in the code, and its KL
-coefficient is `--tau`. The ENPO/INPO sweep is:
-
-| Setting | `--eta` | `--tau` |
-| --- | --- | --- |
-| Default | `7.5e-3` | `2.5e-3` |
-| Half | `3.75e-3` | `2.5e-3` |
-| Quarter | `1.875e-3` | `1.25e-3` |
-| Eighth | `0.9375e-3` | `0.625e-3` |
-
-Override both together. ENPO's `--alpha 0.001` and `--beta 0.05` control
-separate terms. Use `python -m runners.enpo --help` (or `inpo`, `xpo`) for
-all options after installing dependencies. The recipe scripts select paper
-settings; direct Python invocation retains the source runner defaults.
-
-Interpreter paths can be overridden with `LLM_TRAIN_PYTHON`,
-`LLM_TRAIN_ACCEL`, and `LLM_VLLM_PYTHON`. GPU allocation and Hugging Face
-offline flags are inherited. See [`.env.example`](.env.example) for optional
-exports; it is not loaded automatically.
-
-## Code layout and checks
-
-- `runners/`: ENPO, INPO, and XPO orchestration.
-- `src/`: shared subprocess helpers.
-- `workers/`: generation, scoring, precomputation, and training losses.
-- `configs/`: DeepSpeed configuration.
-- `algos/`: specifications and the [ENPO implementation map](algos/enpo_implementation.md).
-
-CPU-only checks (no models, network, or training dependencies required):
+Build an **interactive report** with Python 3 from the repository root.
+Open `enpo.html` in a browser to switch models and benchmarks, explore the
+Llama step sizes or save a comparison as a PDF. The file works offline
+and includes the data and graphics.
 
 ```bash
-python -m unittest discover -s tests -v
-for script in scripts/*.sh; do bash -n "$script"; done
+python scripts/report_results.py --html enpo.html
 ```
 
-## Release status
+## Training
 
-Prepared from source commit `af878d250ebf1d61b883aa36c1b96ea6abc49bb8`.
-The training computations are preserved. One existing discrepancy requires
-attention before paper-reproduction claims: the XPO worker minimizes a term
-`-alpha * log pi`, while the paper and reference specification use
-`+alpha * log pi`. See the [implementation note](algos/specs/xpo.md).
+Preview a Qwen run with Bash before installing any training dependencies.
 
-No project license has been selected. Model and dataset licenses remain
-separate. CPU checks do not establish successful GPU training or reproduce
-the paper's results.
+```bash
+DRY_RUN=1 bash scripts/run_qwen3.sh enpo
+```
+
+The [training guide](TRAINING.md) covers setup, [Llama and Qwen runs](TRAINING.md#run-denpo),
+[baselines](TRAINING.md#baselines) and [ablations](TRAINING.md#ablations).
+The paper analyzes ENPO and BENPO. The [implementation](algos/enpo_implementation.md)
+runs Direct ENPO under the name `enpo`.
 
 ## Citation
 
-If you use this code, please cite the [paper](https://arxiv.org/abs/2606.01382):
-
 ```bibtex
-@article{nan2026efficient,
+@inproceedings{nan2027efficient,
   title={Efficient Exploration for Iterative Nash Preference Optimization},
   author={Nan, Tianlong and Li, Xiaopeng and Kroer, Christian and Lin, Tianyi},
-  journal={arXiv preprint arXiv:2606.01382},
-  year={2026}
+  booktitle={International Conference on Learning Representations},
+  year={2027},
+  url={https://openreview.net/forum?id=MkGCt28yKg}
 }
 ```
+
+[Citation metadata](CITATION.cff) · [Earlier arXiv version](https://arxiv.org/abs/2606.01382)

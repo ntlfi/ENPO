@@ -9,11 +9,12 @@ adversarial sampling. Implements the Step A + Step B per-iteration pipeline:
                       fresh on-policy candidates from π_t under the scalar
                       reward r(x,z) = s·(log π_{t+1}(z|x) − log π_t(z|x)),
                       forms (top vs bottom) synthetic pref pairs, runs DPO
-                      with reference π_t and β anchor. Trains π̂_{t+1} from π̂_t.
+                      with reference π_t and β anchor. Starts from π̂_t by
+                      default, or from π_t with --stepb_init policy.
 
-Two checkpoints maintained per iter:
+With the explorer enabled, two checkpoints are maintained per iteration:
   - π_t   (policy)    — saved to iter_dir/policy/       — returned at end
-  - π̂_t (adversary) — saved to iter_dir/adversary/    — used only for sampling
+  - π̂_t (explorer)  — saved to iter_dir/adversary/    — supplies the next y'
 
 SINGLE-PAIR (spec-faithful K=2) variant. Pair role is fixed by sample origin:
 y_i = 1 random sample from π_t pool, y'_i = 1 random sample from π̂_t pool
@@ -21,6 +22,9 @@ y_i = 1 random sample from π_t pool, y'_i = 1 random sample from π̂_t pool
 sample judge sets the signed target via I^y vs I^y'; sign can be either.
 
 At iter 1, π̂_1 = π_t = π_ref so y, y' are iid from π_ref (different RNG).
+With --no_explorer, π̂_t = π_t for every iteration. Phase 1b still samples
+independently, while Phases 1c and 9b are skipped. Use --alpha 0 to remove
+the SFT regularizer independently of the explorer (skip Phase 8.5).
 
 D_t' (proximal regularizer dataset) uses ONLY y_i ~ π_t (the chosen column of
 this iter's buffer shard); |D_t'| = n. Matches spec line 11.
@@ -54,18 +58,18 @@ Per-iter pipeline at iter t:
     9b-i:   Build pair-adjacent dataset from completions_pi_fresh.json
             (K samples per prompt → K/2 pairs per prompt as adjacent (k=0,1),
              (k=2,3), ...). |dataset| = n*K/2.
-    9b-ii:  precompute logp_pi_t  on this dataset (iter 1: copy logp_ref).
+    9b-ii:  precompute logp_pi_t on this dataset (iter 1: π_t = π_ref).
     9b-iii: precompute logp_pi_t1 on this dataset (uses Step A output).
     9b-iv:  Reshape: per prompt, pull K logps from each model. Compute
             r(x, z_k) = s · (logp_pi_t1[k] − logp_pi_t[k]). Per prompt:
             chosen = argmax_k r, rejected = argmin_k r. Build synth pref
             dataset with logp_t (= logp_pi_t for chosen/rejected) cached.
-    9b-v:   Step B trainer: DPO with β, ref=π_t (cached), init=π̂_t.
+    9b-v:   Step B trainer: DPO with β, ref=π_t (cached), init=π̂_t or π_t.
             → iter_dir/adversary/.
 
 Output policy: iter_dir/policy/ at the end. (π_{T+1} last-iterate; the spec
 returns π̄_T but we keep last-iterate to match the rest of the codebase. The
-runner saves all T policy AND adversary checkpoints for inspection.)
+runner saves each policy and any trained explorer for inspection.)
 """
 import argparse
 import json
@@ -98,7 +102,10 @@ def parse_args():
     p.add_argument("--dataset_name",  default="HuggingFaceH4/ultrafeedback_binarized")
     p.add_argument("--num_iterations", type=int, default=3)
     p.add_argument("--num_prompts",    type=int, default=20000,
-                   help="New prompts per iteration (disjoint slices)")
+                   help="Prompts per iteration (disjoint slices by default)")
+    p.add_argument("--prompt_wrap_period", type=int, default=None,
+                   help="Cycle through this many prompt slices for extended runs. "
+                        "Generations still use fresh seeds each iteration.")
     p.add_argument("--m_train_per_iter", type=int, default=None,
                    help="Size of D_t. Defaults to --num_prompts.")
     p.add_argument("--max_new_tokens",    type=int, default=512)
@@ -128,8 +135,14 @@ def parse_args():
     p.add_argument("--tau",               type=float, default=2.5e-3,
                    help="KL strength to π_ref in Step A loss.")
     p.add_argument("--alpha",             type=float, default=0.001,
-                   help="Proximal regularization strength α (Step A). Constant across iters.")
+                   help="SFT regularization strength α (Step A). Set to 0 to disable.")
     # Step B hyperparameters
+    p.add_argument("--stepb_init", choices=["adversary", "policy"], default="adversary",
+                   help="Initialize each explorer from the previous explorer (adversary) "
+                        "or the pre-update learner (policy). Both use π_t as the DPO reference.")
+    p.add_argument("--no_explorer", action="store_true",
+                   help="Draw both Step A samples independently from π_t. Skip the "
+                        "fresh candidate pool, Step B and the adversary checkpoint.")
     p.add_argument("--beta",              type=float, default=0.05,
                    help="Step B KL anchor strength to π_t (the spec's β). "
                         "Closed-form Step B optimum: π̂* ∝ π_t · exp(r/β). "
@@ -313,6 +326,8 @@ def main():
     args = parse_args()
     if not (0 < args.tau < args.eta):
         raise ValueError(f"ENPO requires 0 < tau < eta; got tau={args.tau}, eta={args.eta}")
+    if args.prompt_wrap_period is not None and args.prompt_wrap_period < 1:
+        raise ValueError("--prompt_wrap_period must be positive")
     if args.n_completions < 2 or args.n_completions % 2 != 0:
         raise ValueError(f"--n_completions must be even and ≥ 2; got {args.n_completions}")
     if args.n_pair < 1:
@@ -348,9 +363,11 @@ def main():
         iter_dir = os.path.join(args.output_dir, f"iter{t}")
         os.makedirs(iter_dir, exist_ok=True)
         policy_dir    = os.path.join(iter_dir, "policy")
-        adversary_dir = os.path.join(iter_dir, "adversary")
 
-        start_idx = (t - 1) * args.num_prompts
+        slice_idx = t - 1
+        if args.prompt_wrap_period is not None:
+            slice_idx %= args.prompt_wrap_period
+        start_idx = slice_idx * args.num_prompts
         prompts, instructions, msg_lists = load_prompts(
             args.dataset_name, args.num_prompts, tok, start_idx)
         prompts_for_gen, n_trunc = truncate_prompts(prompts, tok, args.max_input_tokens)
@@ -364,13 +381,16 @@ def main():
         print(f"  adversary π̂_t : {pi_t_hat}")
         print(f"  ref      π_ref : {pi_ref}     (frozen)")
         print(f"  η = {args.eta}, τ = {args.tau}, α = {args.alpha}  (Step A)")
-        print(f"  β = {args.beta}, s = {args.s_sign:+g}             (Step B)")
+        if args.no_explorer:
+            print("  Step B disabled. Both samples come from the learner.")
+        else:
+            print(f"  β = {args.beta}, s = {args.s_sign:+g}, init = {args.stepb_init} (Step B)")
+            print(f"  K_stepb        : {K}  (Step B fresh-π_t pool, Phase 1c)")
         print(f"  prompts        : [{start_idx}, {start_idx + args.num_prompts})")
         print(f"  K_pair         : {K_pair}  (π_t/π̂_t pair pools, Phase 1a/1b — 1 random sample used from each)")
-        print(f"  K_stepb        : {K}  (Step B fresh-π_t pool, Phase 1c)")
         print(f"  m_train        : {m_train}")
         print(f"  buffer so far  : {len(accumulated_shards)} prior shards")
-        print(f"  output         : {iter_dir} (policy/, adversary/)")
+        print(f"  output         : {iter_dir}")
         print(f"{'='*60}", flush=True)
 
         # ──────────────────────────────────────────────────────────────────
@@ -393,8 +413,6 @@ def main():
                 tokenizer=args.base_model,
                 seed=args.seed + 100 * t,
             )
-        with open(completions_pi_file) as f:
-            completions_pi = json.load(f)
 
         # ──────────────────────────────────────────────────────────────────
         # Phase 1b — gen K_pair from π̂_t (for adversary pool). Always runs in
@@ -426,7 +444,9 @@ def main():
         # Phase 1c — fresh K from π_t (for Step B candidate pool)
         # ──────────────────────────────────────────────────────────────────
         completions_pi_fresh_file = os.path.join(iter_dir, "completions_pi_fresh.json")
-        if os.path.exists(completions_pi_fresh_file):
+        if args.no_explorer:
+            print("[Phase 1c] --no_explorer → skipping fresh candidate generation")
+        elif os.path.exists(completions_pi_fresh_file):
             print(f"[Phase 1c] cached completions_pi_fresh.json found → skipping vLLM")
         else:
             run_vllm_generate(
@@ -442,8 +462,6 @@ def main():
                 tokenizer=args.base_model,
                 seed=args.seed + 100 * t + 2,
             )
-        with open(completions_pi_fresh_file) as f:
-            completions_pi_fresh = json.load(f)
 
         # ──────────────────────────────────────────────────────────────────
         # Phase 2 — SINGLE-PAIR MODE (spec-faithful, algos/specs/enpo.md lines 8-9):
@@ -625,7 +643,7 @@ def main():
         # already saved in this iter's buffer_shard.chosen column.
         # ──────────────────────────────────────────────────────────────────
         d_t_full_prox_dir = os.path.join(iter_dir, "d_t_full_prox")
-        if alpha_active := (args.alpha > 0):
+        if args.alpha > 0:
             if os.path.exists(d_t_full_prox_dir):
                 print(f"[Phase 8.5] cached d_t_full_prox found → skipping")
             else:
@@ -670,91 +688,19 @@ def main():
         # ──────────────────────────────────────────────────────────────────
         # Phase 9b — Step B
         # ──────────────────────────────────────────────────────────────────
-        # 9b-i: pair-adjacent dataset from completions_pi_fresh
-        stepb_pair_dir = os.path.join(iter_dir, "stepb_pair_raw")
-        if os.path.exists(stepb_pair_dir):
-            print(f"[Phase 9b-i] cached stepb_pair_raw found → skipping")
+        if args.no_explorer:
+            pi_t_hat = policy_dir
         else:
-            ds_pair = build_step_b_pair_dataset(
-                prompts=prompts, completions=completions_pi_fresh,
-                K=K, output_dir=stepb_pair_dir,
+            pi_t_hat = train_explorer(
+                args, t, iter_dir, prompts, completions_pi_fresh_file,
+                pi_t=pi_t, policy_dir=policy_dir,
+                init_path=pi_t if args.stepb_init == "policy" else pi_t_hat,
             )
-            print(f"[Phase 9b-i] step-B pair-adjacent dataset: {len(ds_pair)} rows "
-                  f"(= n_kept × K/2)", flush=True)
-
-        # 9b-ii: precompute logp under π_t (or copy logp_ref at iter 1)
-        stepb_with_logp_t_dir = os.path.join(iter_dir, "stepb_with_logp_t")
-        if os.path.exists(stepb_with_logp_t_dir):
-            print(f"[Phase 9b-ii] cached stepb_with_logp_t found → skipping")
-        elif t == 1:
-            print(f"[Phase 9b-ii] iter 1: π_t = π_ref → precompute under π_ref",
-                  flush=True)
-            run_precompute_logp(
-                model_path=pi_ref,
-                dataset_dir=stepb_pair_dir,
-                output_dataset_dir=stepb_with_logp_t_dir,
-                logp_chosen_field="logp_pi_t_chosen",
-                logp_rejected_field="logp_pi_t_rejected",
-                max_length=args.max_length,
-            )
-        else:
-            run_precompute_logp(
-                model_path=pi_t,
-                dataset_dir=stepb_pair_dir,
-                output_dataset_dir=stepb_with_logp_t_dir,
-                logp_chosen_field="logp_pi_t_chosen",
-                logp_rejected_field="logp_pi_t_rejected",
-                max_length=args.max_length,
-            )
-
-        # 9b-iii: precompute logp under π_{t+1} (= policy_dir from Step A)
-        stepb_with_logp_t1_dir = os.path.join(iter_dir, "stepb_with_logp_t1")
-        if os.path.exists(stepb_with_logp_t1_dir):
-            print(f"[Phase 9b-iii] cached stepb_with_logp_t1 found → skipping")
-        else:
-            run_precompute_logp(
-                model_path=policy_dir,
-                dataset_dir=stepb_with_logp_t_dir,
-                output_dataset_dir=stepb_with_logp_t1_dir,
-                logp_chosen_field="logp_pi_t1_chosen",
-                logp_rejected_field="logp_pi_t1_rejected",
-                max_length=args.max_length,
-            )
-
-        # 9b-iv: rank, build synth pref dataset
-        stepb_synth_dir = os.path.join(iter_dir, "stepb_synth_pref")
-        if os.path.exists(stepb_synth_dir):
-            print(f"[Phase 9b-iv] cached stepb_synth_pref found → skipping")
-        else:
-            build_step_b_synth_pref(
-                stepb_with_logp_dir=stepb_with_logp_t1_dir,
-                K=K, s_sign=args.s_sign,
-                output_dir=stepb_synth_dir,
-            )
-
-        # 9b-v: Step B trainer
-        if os.path.exists(os.path.join(adversary_dir, "model.safetensors")) or \
-           os.path.exists(os.path.join(adversary_dir, "model.safetensors.index.json")):
-            print(f"[Phase 9b-v] cached adversary checkpoint found at {adversary_dir} → skipping Step B trainer")
-        else:
-            run_train_enpo_step_b(
-                policy_path=pi_t_hat,
-                preference_data_dir=stepb_synth_dir,
-                output_dir=adversary_dir,
-                beta=args.beta,
-                per_device_train_batch_size=args.per_device_train_batch_size,
-                gradient_accumulation_steps=args.gradient_accumulation_steps,
-                learning_rate=args.learning_rate,
-                num_train_epochs=args.num_train_epochs,
-                max_length=args.max_length,
-                wandb_run_name=f"enpo-stepB-iter{t}-{Path(args.output_dir).name}",
-                seed=args.seed,
-            )
-
-        # Update both checkpoints for next iter
-        pi_t     = policy_dir
-        pi_t_hat = adversary_dir
-        print(f"\nIteration {t} done → policy={policy_dir}, adversary={adversary_dir}  "
+        pi_t = policy_dir
+        checkpoints = f"policy={pi_t}"
+        if not args.no_explorer:
+            checkpoints += f", adversary={pi_t_hat}"
+        print(f"\nIteration {t} done → {checkpoints}  "
               f"(buffer: {len(accumulated_shards)} shards)", flush=True)
 
         if args.post_iter_hook:
@@ -767,7 +713,90 @@ def main():
                       f"regardless; rerun the eval separately once resolved.",
                       flush=True)
 
-    print(f"\nENPO complete. Final policy: {pi_t}, final adversary: {pi_t_hat}")
+    print(f"\nENPO complete. Final policy: {pi_t}")
+    if not args.no_explorer:
+        print(f"Final adversary: {pi_t_hat}")
+
+
+def train_explorer(args, t, iter_dir, prompts, completions_pi_fresh_file, *,
+                   pi_t, policy_dir, init_path):
+    """Rank fresh candidates by learner log-ratio, then train and return π̂_{t+1}."""
+    K = args.n_completions
+    adversary_dir = os.path.join(iter_dir, "adversary")
+
+    # 9b-i: pair-adjacent dataset from completions_pi_fresh
+    stepb_pair_dir = os.path.join(iter_dir, "stepb_pair_raw")
+    if os.path.exists(stepb_pair_dir):
+        print(f"[Phase 9b-i] cached stepb_pair_raw found → skipping")
+    else:
+        with open(completions_pi_fresh_file) as f:
+            completions_pi_fresh = json.load(f)
+        ds_pair = build_step_b_pair_dataset(
+            prompts=prompts, completions=completions_pi_fresh,
+            K=K, output_dir=stepb_pair_dir,
+        )
+        print(f"[Phase 9b-i] step-B pair-adjacent dataset: {len(ds_pair)} rows "
+              f"(= n_kept × K/2)", flush=True)
+
+    # 9b-ii: DPO reference is always π_t (equal to π_ref at iteration 1).
+    stepb_with_logp_t_dir = os.path.join(iter_dir, "stepb_with_logp_t")
+    if os.path.exists(stepb_with_logp_t_dir):
+        print(f"[Phase 9b-ii] cached stepb_with_logp_t found → skipping")
+    else:
+        run_precompute_logp(
+            model_path=pi_t,
+            dataset_dir=stepb_pair_dir,
+            output_dataset_dir=stepb_with_logp_t_dir,
+            logp_chosen_field="logp_pi_t_chosen",
+            logp_rejected_field="logp_pi_t_rejected",
+            max_length=args.max_length,
+        )
+
+    # 9b-iii: precompute logp under π_{t+1} (= policy_dir from Step A)
+    stepb_with_logp_t1_dir = os.path.join(iter_dir, "stepb_with_logp_t1")
+    if os.path.exists(stepb_with_logp_t1_dir):
+        print(f"[Phase 9b-iii] cached stepb_with_logp_t1 found → skipping")
+    else:
+        run_precompute_logp(
+            model_path=policy_dir,
+            dataset_dir=stepb_with_logp_t_dir,
+            output_dataset_dir=stepb_with_logp_t1_dir,
+            logp_chosen_field="logp_pi_t1_chosen",
+            logp_rejected_field="logp_pi_t1_rejected",
+            max_length=args.max_length,
+        )
+
+    # 9b-iv: rank, build synth pref dataset
+    stepb_synth_dir = os.path.join(iter_dir, "stepb_synth_pref")
+    if os.path.exists(stepb_synth_dir):
+        print(f"[Phase 9b-iv] cached stepb_synth_pref found → skipping")
+    else:
+        build_step_b_synth_pref(
+            stepb_with_logp_dir=stepb_with_logp_t1_dir,
+            K=K, s_sign=args.s_sign,
+            output_dir=stepb_synth_dir,
+        )
+
+    # 9b-v: Step B trainer
+    if os.path.exists(os.path.join(adversary_dir, "model.safetensors")) or \
+       os.path.exists(os.path.join(adversary_dir, "model.safetensors.index.json")):
+        print(f"[Phase 9b-v] cached adversary checkpoint found at {adversary_dir} → skipping Step B trainer")
+    else:
+        run_train_enpo_step_b(
+            policy_path=init_path,
+            preference_data_dir=stepb_synth_dir,
+            output_dir=adversary_dir,
+            beta=args.beta,
+            per_device_train_batch_size=args.per_device_train_batch_size,
+            gradient_accumulation_steps=args.gradient_accumulation_steps,
+            learning_rate=args.learning_rate,
+            num_train_epochs=args.num_train_epochs,
+            max_length=args.max_length,
+            wandb_run_name=f"enpo-stepB-iter{t}-{Path(args.output_dir).name}",
+            seed=args.seed,
+        )
+
+    return adversary_dir
 
 
 if __name__ == "__main__":

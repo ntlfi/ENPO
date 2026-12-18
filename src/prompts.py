@@ -25,8 +25,10 @@ def load_prompts(dataset_name, num_prompts, tokenizer, start_idx=0,
     prompts, instructions, message_lists = [], [], []
     for ex in data:
         msgs = ex["chosen"][:-1]  # everything up to the assistant turn we'll generate
+        # enable_thinking=False puts Qwen 3 in no-think mode; it leaves templates that
+        # don't use the variable, such as Llama 3's, byte-identical.
         prompts.append(tokenizer.apply_chat_template(
-            msgs, tokenize=False, add_generation_prompt=True))
+            msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False))
         instructions.append(
             "\n".join(m["content"] for m in msgs if m["role"] == "user"))
         message_lists.append(msgs)

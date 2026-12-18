@@ -293,7 +293,7 @@ def main():
         print(f"[ENPO Step A train] policy   = {args.policy_path}", flush=True)
         print(f"[ENPO Step A train] η = {args.eta}, τ = {args.tau}, α = {args.alpha}, "
               f"weights w_ref={args.tau/args.eta:.4f}, w_t={(args.eta-args.tau)/args.eta:.4f}, "
-              f"target ∈ {{-1/η, 0, +1/η}} = {{{-1.0/args.eta:.3f}, 0, {1.0/args.eta:.3f}}}, "
+              f"target = (label_chosen - label_rejected) / eta ∈ [{-1.0/args.eta:.3f}, {1.0/args.eta:.3f}], "
               f"prox_active={use_prox}",
               flush=True)
 

@@ -5,7 +5,7 @@ Batch XPO — Exploratory Preference Optimization (algos/specs/xpo.md, Xie et al
 Each outer iteration t = 1..T:
   1a. Generate K=8 completions per prompt from π^(t).
   1b. Generate K=8 completions per prompt from π_ref (the FROZEN base).
-      Iter 1 short-circuit: π^(1) = π_ref, so we run 1b only and reuse for both.
+      At iteration 1 the models coincide. Use separate seeds for the two pools.
   2.  Score all 16 with the strong judge; per prompt, pick the cross-side
       pair (one from π^(t), one from π_ref) with the largest |score margin|;
       tag whichever side is from π_ref as τ̃ (`ref_is_chosen` flag).
@@ -123,7 +123,7 @@ def main():
         # ──────────────────────────────────────────────────────────────────
         # Phase 1a: gen from π^(t)
         # Phase 1b: gen from π_ref
-        # Iter 1 short-circuit: π_t = π_ref → gen ONCE, link both files to it.
+        # At iteration 1 the models coincide, but the two draws remain independent.
         # ──────────────────────────────────────────────────────────────────
         completions_pi  = os.path.join(iter_dir, "completions_pi.json")
         completions_ref = os.path.join(iter_dir, "completions_ref.json")

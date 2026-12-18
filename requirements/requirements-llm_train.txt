@@ -1,4 +1,4 @@
-# Direct dependencies for ENPO, INPO, and XPO training (Python 3.11, Linux).
+# Direct dependencies for training and Skywork scoring (Python 3.11, Linux).
 # Install the CUDA PyTorch wheel first; see README.md.
 --extra-index-url https://download.pytorch.org/whl/cu126
 accelerate==1.13.0

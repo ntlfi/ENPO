@@ -1,5 +1,10 @@
 # ENPO
 
+This specification describes the buffered variant. The reported DENPO
+experiments train on the current iteration only. See the [implementation
+map](../enpo_implementation.md) for the single-pair objective, explorer
+initialization and ablations.
+
 A further variant of cumulative INPO with proximal regularization that
 incorporates a **separate adversarial policy checkpoint** $\hat\pi_t$ for
 on-policy data collection, in the spirit of ENPO's exploration oracle but
