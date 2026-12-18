@@ -1,6 +1,6 @@
 # Optimistic Nash Policy Optimization (ONPO)
 
-[Pseudocode](#pseudocode) · [Hyperparameters](#hyperparameters) · [Run](#run)
+[Pseudocode](#pseudocode) · [Paper comparison](#comparison-with-the-paper) · [Hyperparameters](#hyperparameters) · [Run](#run)
 
 Optimistic Nash Policy Optimization (ONPO) performs two online mirror descent
 updates using the same preference pairs. The sampling policy $\pi_t$
@@ -10,35 +10,58 @@ for the second update, which produces the next sampling policy.
 
 ## Pseudocode
 
+**Same two updates, different pair selection.** The paper's experiments
+run a pairwise tournament. The released presets rank eight responses by
+Skywork score and filter pairs by reward gap.
+
 ```text
-────────────────────────────────────────────────────────────────────────
 Input :  initial policy π_ref, prompt stream X, reward model R,
          iterations T, prompts per iteration n, responses per prompt K,
          retained fraction ρ, step size η
 Output:  sampling policy π_{T+1}
 
 Define Δ_p(x,w,l) = log p(w|x) − log p(l|x) for any policy p.
-────────────────────────────────────────────────────────────────────────
+Write w = y_a and l = y_b for the selected winner and loser.
+
  1:  π_1 ← π_ref,  q_1 ← π_ref
- 2:  for t = 1, …, T do
- 3:      D_t ← empty list
+ 2:  for t = 1,…,T do
+ 3:      D_t ← ∅
  4:      for x in the next n prompts from X do
  5:          y_1, …, y_K ∼ π_t(·|x)
- 6:          s_i ← R(x,y_i) for i = 1, …, K
+ 6:          s_i ← R(x,y_i) for i = 1,…,K                 ▷ scalar ranking
  7:          a ← argmax_i s_i,  b ← argmin_i s_i
  8:          if s_a = s_b then continue
  9:          append (x, y_a, y_b, s_a − s_b) to D_t
 10:      end for
-11:      retain the fraction ρ of D_t with the largest score gaps
-12:      L_t(p; q) ← mean over D_t of (Δ_p − Δ_q − η/2)²
-13:      cache Δ_{q_t} for each pair in D_t
-14:      q_{t+1} ← minimize L_t(p; q_t) starting from a copy of q_t
-15:      cache Δ_{q_{t+1}} for the same pairs in D_t
-16:      π_{t+1} ← minimize L_t(p; q_{t+1}) starting from a copy of q_{t+1}
-17:  end for
-18:  return π_{T+1}
-────────────────────────────────────────────────────────────────────────
+11:      if D_t is empty then stop with an error
+12:      if ρ < 1, keep the top max(1, round(ρ · |D_t|)) rows by gap in D_t
+13:      drop the gap column                                   ▷ selection only
+14:      L_t(p; q) ← mean over D_t of (Δ_p − Δ_q − η/2)²
+15:      cache log q_t(w|x) and log q_t(l|x) for D_t
+16:      q_{t+1} ← train a copy of q_t with L_t(p; q_t)
+17:      cache log q_{t+1}(w|x) and log q_{t+1}(l|x) for the same D_t
+18:      π_{t+1} ← train a copy of q_{t+1} with L_t(p; q_{t+1})
+19:  end for
+20:  return π_{T+1}
 ```
+
+## Comparison with the paper
+
+In [Zhang et al., Algorithm 1](https://proceedings.neurips.cc/paper_files/paper/2025/file/eab6ea376caf12d786adbb0a090fb842-Paper-Conference.pdf#page=6),
+$q_t$ is written as $\pi'_t$. The two targets, frozen anchors, reuse of
+pairs and final sampling policy agree. The paper indexes the final
+policy by $T$ after $T-1$ updates. Here `--iterations` counts complete
+rounds, so the last sampling policy is $\pi_{T+1}$. Each optimization
+starts from its own anchor in this implementation.
+
+[Section 5.1](https://proceedings.neurips.cc/paper_files/paper/2025/file/eab6ea376caf12d786adbb0a090fb842-Paper-Conference.pdf#page=8)
+compares eight candidates pairwise. Here the scorer takes the two
+extreme scalar scores and keeps the 70% of non-tied pairs with the
+largest gaps. [Appendix D](https://proceedings.neurips.cc/paper_files/paper/2025/file/eab6ea376caf12d786adbb0a090fb842-Paper-Conference.pdf#page=16)
+sets $\eta=100$, peak learning rate `5e-7` and 3% warmup. It uses five
+Llama-3-SFT rounds with two auxiliary epochs and one policy epoch, or
+three Mistral rounds with one and two epochs respectively. The released
+presets use $\eta=1066.6667$ and three rounds of one epoch per update.
 
 ## Objective
 
@@ -58,6 +81,10 @@ relative to their respective anchors. The [runner](../../runners/baseline.py)
 uses a fresh trainable copy of each anchor and caches its log probabilities
 before fitting that copy. The second update reuses the same pairs, so it
 requires no additional generations or reward scores.
+
+The [log probability calculation](../../workers/precompute_logp.py) sums
+log probabilities over retained response tokens, including EOS when
+present. It excludes prompt and padding tokens.
 
 | Update | Initialization and frozen anchor | Output | Used for |
 | --- | --- | --- | --- |

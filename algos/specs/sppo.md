@@ -1,6 +1,6 @@
 # Self-Play Preference Optimization (SPPO)
 
-[Pseudocode](#pseudocode) · [Hyperparameters](#hyperparameters) · [Run](#run)
+[Pseudocode](#pseudocode) · [Paper comparison](#comparison-with-the-paper) · [Hyperparameters](#hyperparameters) · [Run](#run)
 
 Self-Play Preference Optimization (SPPO) estimates how often each sampled
 response would win against responses from the current policy $\pi_t$.
@@ -10,41 +10,72 @@ the full pool.
 
 ## Pseudocode
 
+**Same squared residual, different win-rate estimates.** The scorer
+computes one scalar per candidate, then applies a sigmoid to each score
+difference. This can change the regression targets relative to the
+paper's pairwise preference probabilities.
+
 ```text
-────────────────────────────────────────────────────────────────────────
-Input :  initial policy π_ref, prompt stream X, reward model R,
+Input :  initial policy π_ref, prompt stream X, pool scorer R,
          iterations T, prompts per iteration n, responses per prompt K,
          retained fraction ρ, step size η
 Output:  trained policy π_{T+1}
 
 Define d_t(π,x,y) = log π(y|x) − log π_t(y|x).
-────────────────────────────────────────────────────────────────────────
+Write w = y_a and l = y_b for the selected winner and loser.
+
  1:  π_1 ← π_ref
- 2:  for t = 1, …, T do
- 3:      D_t ← empty list
+ 2:  for t = 1,…,T do
+ 3:      D_t ← ∅
  4:      for x in the next n prompts from X do
  5:          y_1, …, y_K ∼ π_t(·|x)
- 6:          s_i ← R(x,y_i) for i = 1, …, K
+ 6:          s_1, …, s_K ← R(x, y_1,…,y_K)            ▷ Skywork or PairRM scores
  7:          a ← argmax_i s_i,  b ← argmin_i s_i
  8:          if s_a = s_b then continue
- 9:          for i in {a,b} do
-10:              p̂(y_i) ← (1/K) Σ_{j=1}^K σ(s_i − s_j)
+ 9:          for i = 1,…,K do
+10:              p̂(y_i) ← (1/K) Σ_{j=1}^K σ(s_i − s_j)   ▷ scalar-score estimate
 11:          end for
 12:          append (x, y_a, y_b, p̂(y_a), p̂(y_b), s_a − s_b) to D_t
 13:      end for
-14:      retain the fraction ρ of D_t with the largest score gaps
-15:      cache log π_t(y|x) for both responses of every retained pair
-16:      L_t(π) ← mean over D_t of
-                 Σ_{y ∈ {w,l}} (d_t(π,x,y) − η · (p̂(y) − 1/2))²
-17:      π_{t+1} ← minimize L_t starting from a copy of π_t
-18:  end for
-19:  return π_{T+1}
-────────────────────────────────────────────────────────────────────────
+14:      if D_t is empty then stop with an error
+15:      if ρ < 1, keep the top max(1, round(ρ · |D_t|)) rows by gap in D_t
+16:      drop the gap column                                   ▷ selection only
+17:      apply the PairRM preset's truncation if enabled
+18:      cache log π_t(y|x) for both responses of every retained pair
+19:      L_t(π) ← mean over D_t of
+               Σ_{y ∈ {w,l}} (d_t(π,x,y) − η · (p̂(y) − 1/2))²
+20:      π_{t+1} ← train a copy of π_t on D_t with L_t for the configured epochs
+21:  end for
+22:  return π_{T+1}
 ```
+
+## Comparison with the paper
+
+[Wu et al., Algorithm 1 and Eq. (3.7)](https://proceedings.iclr.cc/paper_files/paper/2025/file/e48fa1c4f08fd1ae35d5df8352c3106d-Paper-Conference.pdf#page=5)
+regress the change in log probability against a centered win rate.
+[Appendix C](https://proceedings.iclr.cc/paper_files/paper/2025/file/e48fa1c4f08fd1ae35d5df8352c3106d-Paper-Conference.pdf#page=17)
+averages pairwise win probabilities. Here both scorers use
+$\sigma(s_i-s_j)$, as in the authors'
+[score conversion](https://github.com/uclaml/SPPO/blob/5e61c4e90822fe526d8bbe1a50a6e85a85c30911/scripts/compute_prob.py#L83-L97).
+Even the optional [PairRM scorer](../../workers/score_pairrm.py) uses one
+rank score per candidate. A score difference need not equal the logit
+for that particular pair.
+
+The code adds the two squared residuals for each prompt, as in [Eq. (B.1)](https://proceedings.iclr.cc/paper_files/paper/2025/file/e48fa1c4f08fd1ae35d5df8352c3106d-Paper-Conference.pdf#page=16).
+With two responses this is twice the per-response mean in Eq. (3.7).
+The minimizer is the same, but the gradient scale changes. The runner
+saves the last policy. The paper's convergence guarantee concerns an
+average policy.
+
+The paper uses five PairRM candidates, temperature and top-p of 1,
+global batch 64 and learning rate `5e-7`. It selects the first epoch of
+an 18-epoch linear schedule. The default here uses eight candidates scored
+by Skywork, temperature 0.7, top-p 0.9, the top 70% of positive gaps
+and one scheduled epoch. Both use $\eta=1000$ and three rounds.
 
 ## Objective
 
-For prompt $x$, let $s_i=R(x,y_i)$ be the [score](../../workers/score.py)
+For prompt $x$, let $s_i$ be the [score](../../workers/score.py)
 of response $y_i$, and let $\sigma(z)=1/(1+e^{-z})$. The
 [win-rate estimator](../../workers/baseline_losses.py) averages the
 Bradley–Terry probability of beating each of the $K$ responses, including
@@ -69,12 +100,16 @@ change. The trainer sums the winner's and loser's squared errors before
 averaging across pairs. The [PairRM variant](#optional-pairrm-scoring)
 uses the same estimator and loss with a different source of scores.
 
+The [log probability calculation](../../workers/precompute_logp.py) sums
+log probabilities over retained response tokens, including EOS when
+present. It excludes prompt and padding tokens.
+
 ## Symbols
 
 | Symbol | Meaning |
 | --- | --- |
 | $\pi_t$ | Policy that generates the responses in iteration $t$ |
-| $R(x,y)$ | Reward assigned to response $y$ for prompt $x$ |
+| $R$, $s_i$ | Pool scorer and score assigned to candidate $i$ |
 | $w,l$ | Highest- and lowest-scoring responses in a pool |
 | $D_t$ | Pairs retained in iteration $t$ after filtering by score gap |
 | $\hat p(y)$ | Estimated win rate of $y$ against the full response pool |
@@ -130,8 +165,9 @@ ends at `outputs/llama/sppo/seed2/iter3/`. Each round also saves
 ## Optional PairRM scoring
 
 The optional `sppo --oracle pairrm` recipe follows the [SPPO reference implementation](https://github.com/uclaml/SPPO)
-more closely. It uses `llm-blender/PairRM`, five samples, no margin filter,
-RMSprop at `5e-7`, linear decay with 10% warmup and global batch size 64.
+more closely. It uses `llm-blender/PairRM`, five samples, all non-tied pairs,
+RMSprop at `5e-7`, linear decay over one epoch with 10% warmup and global
+batch size 64 on eight GPUs.
 The same trainer fits the two win-rate targets. The scoring model, sampling
 budget and optimizer all change in this comparison.
 
