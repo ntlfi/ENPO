@@ -19,11 +19,30 @@
   <a href="assets/enpo-share.png">Share&nbsp;graphic</a>
 </p>
 
-**What if a language model could learn to challenge its own answers?**
-Direct ENPO (DENPO) trains two policies in turn. The **learner** improves
-from preference comparisons. The **explorer** learns which answers the
-learner has made more likely and proposes alternatives for the next round.
-Its update reuses log probabilities without additional reward-model scores.
+## Introduction
+
+Preference alignment is central to improving large language models, but standard
+reward-based formulations can be restrictive when human preferences are cyclic
+or non-transitive. Nash Learning from Human Feedback (NLHF) addresses this
+limitation by modeling alignment as a preference game and targeting a Nash
+equilibrium. However, the learning-theoretic foundations of scalable NLHF remain
+limited. Existing regret guarantees require training a general preference model
+and solving minimax oracles, while iterative NLHF methods are easier to
+implement but lack regret guarantees.
+
+In this paper, we study online iterative NLHF and identify **exploration** as
+the key obstacle. First, we show that standard iterative NLHF can suffer an
+exponential dependence on the KL-regularization parameter, revealing that
+implicit exploration through policy updates is insufficient for efficient
+exploration. Second, we propose **Exploratory Nash Policy Optimization (ENPO)**,
+which combines SFT-based regularization with adversarial policy exploration.
+ENPO eliminates the *exponential dependency* without using minimax oracles or
+explicit preference model estimation.
+
+Additionally, we present another theoretical algorithm, **Bonus-explorer ENPO
+(BENPO)**, with an explicit exploration mechanism. It uses additional oracles
+but can guarantee an $O(\log T)$ regret bound. A practical algorithm, **Direct
+ENPO (DENPO)**, was implemented for LLM fine-tuning.
 
 ## Results
 
