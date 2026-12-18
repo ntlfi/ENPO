@@ -25,7 +25,7 @@ randomly initialized models serving as policy and judge. It generates and
 scores responses, updates weights for one iteration and saves checkpoints
 in `outputs/demo/denpo/seed2/iter1/`.
 
-Replace `denpo` with `inpo`, `xpo`, `iterative_dpo`, `onpo` or `sppo` to try
+Replace `denpo` with `inpo`, `iterative_dpo`, `onpo` or `sppo` to try
 another method. For your own models on CPU, use [`--gpus 0`](#custom-runs).
 
 ## Setup
@@ -56,7 +56,7 @@ in with `hf auth login` or set `HF_TOKEN`. Qwen uses `Qwen/Qwen3-8B` with
 thinking disabled. Both use `HuggingFaceH4/ultrafeedback_binarized` and
 `Skywork/Skywork-Reward-V2-Llama-3.1-8B-40M`.
 
-The six Skywork presets run three iterations of 20,000 fresh prompts each.
+The five Skywork presets run three iterations of 20,000 fresh prompts each.
 They sample at temperature 0.7 and top-p 0.9. Each update runs for one epoch
 at learning rate `1e-6` with a global batch size of 128 on eight GPUs.
 
@@ -92,7 +92,6 @@ Each command starts a separate run. Switch to `--model qwen3` for Qwen.
 
 ```bash
 python train.py inpo --model llama --gpus 8
-python train.py xpo --model llama --gpus 8
 python train.py iterative_dpo --model llama --gpus 8
 python train.py onpo --model llama --gpus 8
 python train.py sppo --model llama --gpus 8
@@ -101,7 +100,6 @@ python train.py sppo --model llama --gpus 8
 | Method | How the policy updates | Policy checkpoint |
 | --- | --- | --- |
 | [INPO](algos/specs/inpo.md) | Fits a log probability gap relative to the initial and current policies | `iterN/` |
-| [XPO](algos/specs/xpo.md) | Trains on accumulated pairs from the current and reference policies | `iterN/` |
 | [Iterative DPO](algos/specs/iterative_dpo.md) | Fits fresh pairs with a fixed reference | `iterN/` |
 | [ONPO](algos/specs/onpo.md) | Updates the auxiliary model, then the sampling policy on the same pairs | `iterN/policy/` |
 | [SPPO](algos/specs/sppo.md) | Fits a win-rate target for each response in the pair | `iterN/` |
@@ -109,8 +107,6 @@ python train.py sppo --model llama --gpus 8
 - Keep ONPO’s `iterN/aux/` alongside `iterN/policy/` to resume training.
 - DENPO and INPO take the inverse step size as `--eta`. ONPO and SPPO
   take the step size directly. See the [matched settings](results/README.md#step-size-sweep).
-- [XPO](algos/specs/xpo.md#objective) uses `−α log π` in the minimized loss, as in the
-  recorded runs. The reference specification uses `+α log π`.
 - SPPO uses Skywork by default. Its [PairRM recipe](algos/specs/sppo.md#optional-pairrm-scoring)
   also changes the sampling budget and optimizer.
 

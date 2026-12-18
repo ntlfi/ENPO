@@ -73,11 +73,15 @@ class WorkerSetupTests(unittest.TestCase):
         trainer._prepare_input(targets)
         targets.to.assert_called_once_with(device="cuda:1")
 
-    def test_shard_schema_checked_before_loading_policy(self):
-        self.args.preference_data_dirs = ["valid", "broken"]
-        part = self.datasets.load_from_disk.return_value
-        self.datasets.load_from_disk.side_effect = [part, SimpleNamespace(column_names=["prompt"])]
-        with self.assertRaisesRegex(ValueError, "broken.*logp_anchor"):
+    def test_missing_anchor_checked_before_loading_policy(self):
+        self.datasets.load_from_disk.return_value.column_names.remove("logp_anchor_rejected")
+        with self.assertRaisesRegex(ValueError, "logp_anchor_rejected"):
+            self.run_update()
+        self.hf.AutoModelForCausalLM.from_pretrained.assert_not_called()
+
+    def test_empty_dataset_rejected_before_loading_policy(self):
+        self.datasets.load_from_disk.return_value.__len__.return_value = 0
+        with self.assertRaisesRegex(ValueError, "No usable preference pairs"):
             self.run_update()
         self.hf.AutoModelForCausalLM.from_pretrained.assert_not_called()
 

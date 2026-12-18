@@ -11,10 +11,9 @@ case "$variant" in
         if [[ "$variant" == enpo-no-explorer ]]; then recipe+=(--no_explorer); fi
         ;;
     inpo) recipe=("$here/run_inpo.sh" "${matched[@]}") ;;
-    xpo) recipe=("$here/run_xpo.sh") ;;
     iterative_dpo|onpo|sppo|sppo_pairrm) recipe=("$here/run_baseline.sh" "$variant") ;;
     *)
-        echo "Usage: bash scripts/run_qwen3.sh {enpo|enpo-weak|enpo-no-explorer|inpo|xpo|iterative_dpo|onpo|sppo|sppo_pairrm} [runner arguments]"
+        echo "Usage: bash scripts/run_qwen3.sh {enpo|enpo-weak|enpo-no-explorer|inpo|iterative_dpo|onpo|sppo|sppo_pairrm} [runner arguments]"
         if [[ "$variant" == -h || "$variant" == --help ]]; then exit 0; fi
         exit 2
         ;;

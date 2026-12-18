@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train a chat model with Direct ENPO or one of its five baselines."""
+"""Train a chat model with Direct ENPO or one of its four baselines."""
 import argparse
 import importlib
 import importlib.util
@@ -14,7 +14,7 @@ from src.env import LLM_TRAIN_ACCEL, LLM_VLLM_PYTHON, resolve_num_processes, val
 from src.options import LLAMA, MODELS, QWEN, runner_parser, validated
 
 METHODS = {
-    "denpo": "enpo", "inpo": "inpo", "xpo": "xpo",
+    "denpo": "enpo", "inpo": "inpo",
     "iterative_dpo": "baseline", "onpo": "baseline", "sppo": "baseline",
 }
 ALIASES = {"enpo": "denpo", "dpo": "iterative_dpo", "iterative-dpo": "iterative_dpo"}
@@ -23,9 +23,9 @@ HELP = """Examples
   python train.py inpo --model qwen3 --dry-run
   python train.py sppo --model llama --gpus 8
   python train.py onpo --model /path/to/chat-model --output runs/onpo
-  python train.py xpo --help
+  python train.py iterative_dpo --help
 
-Methods: denpo (enpo), inpo, xpo, iterative_dpo (dpo), onpo, sppo.
+Methods: denpo (enpo), inpo, iterative_dpo (dpo), onpo, sppo.
 Run METHOD --help for its training options. Both hyphens and underscores work.
 See TRAINING.md for the environment and model requirements."""
 

@@ -27,7 +27,6 @@ from workers.train_common import PairCollator
 from workers.train_enpo_step_a import ENPOStepACollator, ENPOStepATrainer
 from workers.train_enpo_step_b import StepBCollator, StepBTrainer
 from workers.train_inpo import INPOCollator, INPOTrainer
-from workers.train_xpo import XPOCollator, XPOTrainer
 
 
 def fixture():
@@ -43,9 +42,9 @@ def fixture():
     ))
     rows = [
         dict(prompt=prompt, chosen="yes", rejected="no", prox_prompt=prompt,
-             prox_response="yes", ref_is_chosen=i, p_hat_chosen=0.75, p_hat_rejected=0.25,
+             prox_response="yes", p_hat_chosen=0.75, p_hat_rejected=0.25,
              label_chosen=0.75, label_rejected=0.25)
-        for i, prompt in enumerate(("answer", "please answer"))
+        for prompt in ("answer", "please answer")
     ]
     # Iteration one has identical initial, reference and current policies.
     batch = PairCollator(tokenizer, (), 32)(rows)
@@ -62,7 +61,6 @@ def cases(tokenizer):
     yield "denpo-a", ENPOStepATrainer, ENPOStepACollator(tokenizer, 32), dict(eta=.5, tau=.1, alpha=.1)
     yield "denpo-b", StepBTrainer, StepBCollator(tokenizer, 32), dict(beta=.05)
     yield "inpo", INPOTrainer, INPOCollator(tokenizer, 32), dict(eta=.5, tau=.1)
-    yield "xpo", XPOTrainer, XPOCollator(tokenizer, 32), dict(beta=.05, alpha=.1)
     for method in ("iterative_dpo", "onpo", "sppo"):
         columns = ("logp_anchor_chosen", "logp_anchor_rejected")
         if method == "sppo":
@@ -103,7 +101,6 @@ def main():
         "denpo-a": 1 - .1 * sum(data["logp_t_chosen"]) / 2,
         "denpo-b": math.log(2), "inpo": 1., "onpo": 1., "sppo": .5,
         "iterative_dpo": math.log(2),
-        "xpo": math.log(2) - .1 * (data[0]["logp_ref_rejected"] + data[1]["logp_ref_chosen"]) / 2,
     }
     for name, trainer_cls, collator, kwargs in cases(tokenizer):
         with tempfile.TemporaryDirectory() as directory:

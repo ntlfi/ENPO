@@ -23,9 +23,9 @@ class GenerationTests(unittest.TestCase):
         self.enterContext(patch.dict(sys.modules, {"vllm": self.vllm}))
 
     def test_vllm_child_seed_ranges_are_disjoint(self):
-        # vLLM 0.26 adds each child's index to the request seed. XPO has
-        # equal-width pools, DENPO has four pools of different widths.
-        for counts in [(8, 8), (2, 2, 2, 4)]:
+        # Check the single baseline pool and both DENPO presets. vLLM 0.26
+        # adds each child's index to the request seed within each pool.
+        for counts in [(8,), (2, 2, 2, 4), (1, 1, 2, 4)]:
             seen = set()
             for iteration in (1, 2):
                 for phase, n in enumerate(counts):
@@ -99,7 +99,7 @@ class DataFlowTests(unittest.TestCase):
                                          "datasets", "transformers")}
         self.enterContext(patch.object(sys, "path", sys.path.copy()))
         self.enterContext(patch.dict(sys.modules, deps))
-        for name in ("precompute_logp", "score", "score_enpo", "score_xpo"):
+        for name in ("precompute_logp", "score", "score_enpo"):
             sys.modules.pop("workers." + name, None)
             setattr(self, name, importlib.import_module("workers." + name))
 
@@ -164,8 +164,6 @@ class DataFlowTests(unittest.TestCase):
         self.assertEqual(rewards, [[1, 2], [3, 4, 5]])
         self.assertEqual(tok.truncation_side, "left")
         self.assertFalse(tok.call_args.kwargs["add_special_tokens"])
-        paired = self.score_xpo.score_all_completions(args, [[], []], pools, [["6", "7"], ["8"]], rank)
-        self.assertEqual(paired, (rewards, [[6, 7], [8]]))
         triples = [dict(messages_json="[]", chosen=left, rejected=right, z=["7", "8"])
                    for left, right in [("1", "2"), ("3", "4")]]
         self.assertEqual(self.score_enpo.score_triples(args, triples, rank, 2),

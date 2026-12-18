@@ -53,7 +53,7 @@ def cell(stats):
 
 def comparison_methods(model):
     outputs = (LEARNER, EXPLORER) if model == QWEN else (LEARNER,)
-    return ("Base", *outputs, "INPO", "ONPO", "SPPO", "Iterative DPO", "XPO")
+    return ("Base", *outputs, "INPO", "ONPO", "SPPO", "Iterative DPO")
 
 
 def tables(rows):

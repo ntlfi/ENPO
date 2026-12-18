@@ -12,6 +12,12 @@ class ResultsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.rows = report.read_results()
 
+    def test_measurements_cover_only_comparisons_and_ablations(self):
+        expected = {(model, method) for model in (report.LLAMA, report.QWEN)
+                    for method in report.comparison_methods(model)}
+        expected.update((report.LLAMA, variant) for variant in ("SFT only", "Explorer only", "Neither"))
+        self.assertEqual({(row["model"], row["method"]) for row in self.rows}, expected)
+
     def test_tables_match_documentation(self):
         sections = "\n".join(report.tables(self.rows)).split("\n\n")
         self.assertEqual(len(sections), 8)

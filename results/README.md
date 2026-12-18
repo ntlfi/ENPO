@@ -24,7 +24,7 @@ Each row records a model, method or output, inverse step size, KL coefficient
 that the parameter does not apply or that the score is unavailable in this
 release. The base model is iteration 0.
 
-- **Llama-3-8B-Instruct.** DENPO, INPO and XPO combine one original run
+- **Llama-3-8B-Instruct.** DENPO and INPO combine one original run
   without a fixed seed and two runs with seeds 1 and 2. The three other
   ablation variants use seeds 1, 2 and 3. ONPO, SPPO and iterative DPO use
   seed 2. The new baselines and ablations ran on a second eight-H100 machine.
@@ -135,7 +135,6 @@ comparisons. It ranks the two fresh Step B candidates using log probabilities.
 | DENPO with one candidate per side, including Qwen | 480,000 | 360,000 |
 | DENPO without explorer, one candidate per side | 360,000 | 360,000 |
 | INPO, ONPO, SPPO or iterative DPO, eight candidates | 480,000 | 480,000 |
-| XPO, eight candidates from each of two policies | 960,000 | 960,000 |
 
 The original seeded Llama DENPO runs selected one random response from
 each pool of two. The smaller pools in `run_enpo.sh` remove the unused draws.

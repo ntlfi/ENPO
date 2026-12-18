@@ -19,8 +19,8 @@ def run_vllm_generate(model, prompts, iter_dir, *,
                       seed=None):
     """Generate with vLLM or the single-device Transformers backend.
     Writes completions to `<iter_dir>/<output_filename>` (default
-    `completions.json`). Returns that path. The XPO runner sets
-    output_filename per source policy (completions_pi.json / completions_ref.json)."""
+    `completions.json`). Returns that path.
+    """
     env = hf_offline_env()
     backend = env.get("ENPO_BACKEND", "vllm")
     if backend == "transformers":

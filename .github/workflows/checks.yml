@@ -23,7 +23,7 @@ jobs:
         run: |
           for script in scripts/*.sh; do bash -n "$script"; done
           bash scripts/run.sh --help
-          for recipe in enpo inpo xpo; do
+          for recipe in enpo inpo; do
             bash "scripts/run_${recipe}.sh" --help
             DRY_RUN=1 bash "scripts/run_${recipe}.sh" --output_dir outputs/check
           done

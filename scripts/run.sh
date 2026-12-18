@@ -10,11 +10,10 @@ Usage: bash scripts/run.sh RUNNER [runner arguments]
 Available runners:
   enpo   Direct ENPO (DENPO)
   inpo   Iterative Nash policy optimization
-  xpo    Exploratory preference optimization
   baseline   Iterative DPO, ONPO or SPPO (choose with --method)
 
 Supply --output_dir for each runner. Arguments are passed through unchanged.
-Use run_enpo.sh, run_inpo.sh, run_xpo.sh or run_baseline.sh for preset runs.
+Use run_enpo.sh, run_inpo.sh or run_baseline.sh for preset runs.
 Use run_ablation.sh for the Llama ablations or run_qwen3.sh for Qwen3-8B.
 Their final command-line options override recipe defaults.
 
@@ -46,7 +45,7 @@ fi
 runner="$1"
 shift
 case "$runner" in
-    enpo|inpo|xpo|baseline) ;;
+    enpo|inpo|baseline) ;;
     *) printf 'Unknown runner: %s\nUse --help to list available runners.\n' "$runner" >&2; exit 2 ;;
 esac
 for argument in "$@"; do

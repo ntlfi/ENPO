@@ -17,10 +17,8 @@ r(·|x) is the scalar reward from the Skywork-Reward-V2 judge applied to the
 chat-templated dialog. (Names "chosen"/"rejected" carry no preference ordering
 — they retain the pair roles y from the policy and y' from the adversary.)
 
-This is structurally different from workers/score.py (best-of-K vs worst-of-K
-ranking) and workers/score_xpo.py (max-margin cross-side pair selection).
-Here we do NOT pick a winner among K samples; we score (2 + n_z) specific
-responses per training row and threshold differences against each reference.
+For each row, we score the two responses and n_z shared comparators.
+The two win fractions use the same comparator scores.
 
 Run via:
 

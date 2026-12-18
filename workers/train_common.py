@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import os
 
 import torch
-from datasets import concatenate_datasets, load_from_disk
+from datasets import load_from_disk
 from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments
 
 from src.env import DEEPSPEED_Z3_CONFIG
@@ -74,19 +74,13 @@ def train_pairs(args, trainer_cls, collator_cls, *, collator_kwargs=None, **loss
         tokenizer.pad_token_id = tokenizer.eos_token_id
     collator = collator_cls(tokenizer=tokenizer, max_length=args.max_length, **(collator_kwargs or {}))
 
-    # Validate every part before concatenation, since datasets fills missing
-    # columns with nulls when merging tables with different schemas.
-    directories = getattr(args, "preference_data_dirs", None) or [args.preference_data_dir]
-    parts = []
-    for directory in directories:
-        part = load_from_disk(directory)
-        missing = collator.required_columns - set(part.column_names)
-        if missing:
-            raise ValueError(f"Dataset {directory} is missing columns {sorted(missing)}")
-        if not len(part):
-            raise ValueError(f"No usable preference pairs in {directory}")
-        parts.append(part)
-    dataset = parts[0] if len(parts) == 1 else concatenate_datasets(parts)
+    directory = args.preference_data_dir
+    dataset = load_from_disk(directory)
+    missing = collator.required_columns - set(dataset.column_names)
+    if missing:
+        raise ValueError(f"Dataset {directory} is missing columns {sorted(missing)}")
+    if not len(dataset):
+        raise ValueError(f"No usable preference pairs in {directory}")
 
     # TrainingArguments registers ZeRO-3 before from_pretrained. Let Trainer
     # own Accelerate so each process uses the same distributed configuration.

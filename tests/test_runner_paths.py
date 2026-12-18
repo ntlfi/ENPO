@@ -1,4 +1,4 @@
-"""Run INPO and XPO through their subprocess wrappers without downloading models."""
+"""Run INPO through its subprocess wrappers without downloading models."""
 from contextlib import redirect_stdout
 import importlib
 import io
@@ -52,7 +52,7 @@ class Columns(dict):
 
 
 class RunnerPathsTests(unittest.TestCase):
-    def run_two_rounds(self, method, directory):
+    def run_two_rounds(self, directory):
         # Intercept workers only after the runner has serialized inputs and
         # assembled its actual launch command. Keep real inter-round paths.
         generations, anchors, updates = [], [], []
@@ -67,15 +67,10 @@ class RunnerPathsTests(unittest.TestCase):
                 cfg = json.loads(Path(value("input")).read_text())
                 generations.append(cfg)
                 Path(value("output")).write_text(json.dumps([["a", "b"]]))
-            elif script in ("score", "score_xpo"):
+            elif script == "score":
                 self.assertTrue(Path(value("prompts_file")).is_file())
-                pools = ("completions_file",) if script == "score" else (
-                    "completions_pi_file", "completions_ref_file")
-                for pool in pools:
-                    self.assertTrue(Path(value(pool)).is_file())
+                self.assertTrue(Path(value("completions_file")).is_file())
                 rows = Columns(prompt=["question"], chosen=["a"], rejected=["b"])
-                if script == "score_xpo":
-                    rows["ref_is_chosen"] = [False]
                 rows.save_to_disk(Path(value("output_dir"), "preference_data"))
             elif script == "precompute_logp":
                 rows = Columns.load(value("dataset_dir"))
@@ -84,7 +79,7 @@ class RunnerPathsTests(unittest.TestCase):
                 rows[value("logp_chosen_field")] = [-1.0 - offset]
                 rows[value("logp_rejected_field")] = [-2.0 - offset]
                 rows.save_to_disk(value("output_dataset_dir"))
-            elif script == "train_" + method:
+            elif script == "train_inpo":
                 updates.append(cmd)
                 Path(value("output_dir"), "model.safetensors").touch()
             else:
@@ -95,17 +90,15 @@ class RunnerPathsTests(unittest.TestCase):
         prompts = packages["src.prompts"]
         prompts.load_prompts.return_value = (["question"], ["question"], [[]])
         prompts.truncate_prompts.return_value = (["question"], 0)
-        argv = [method, "--base_model", "my-model", "--num_prompts", "1",
+        argv = ["inpo", "--base_model", "my-model", "--num_prompts", "1",
                 "--num_iterations", "2", "--n_completions", "2",
                 "--output_dir", str(directory), "--vllm_tp_size", "1"]
-        if method == "xpo":
-            argv.extend(["--alpha_schedule", "0.05,0"])
         with patch.dict(sys.modules, packages), patch.object(sys, "path", sys.path.copy()), \
                 patch.object(sys, "argv", argv), patch("random.seed"), \
                 patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "0", "LLM_NUM_PROCESSES": "1"}), \
                 patch("subprocess.run", side_effect=worker), redirect_stdout(io.StringIO()):
-            sys.modules.pop("runners." + method, None)
-            importlib.import_module("runners." + method).main()
+            sys.modules.pop("runners.inpo", None)
+            importlib.import_module("runners.inpo").main()
         self.assertEqual([c.args[3] for c in prompts.load_prompts.call_args_list], [0, 1])
         self.assertEqual([u[u.index("--policy_path") + 1] for u in updates],
                          ["my-model", str(directory / "iter1")])
@@ -117,23 +110,13 @@ class RunnerPathsTests(unittest.TestCase):
     def test_inpo_copies_first_anchor_and_refreshes_the_current_policy(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "custom output"
-            models, anchors, updates = self.run_two_rounds("inpo", root)
+            models, anchors, updates = self.run_two_rounds(root)
             self.assertEqual(models, ["my-model", str(root / "iter1")])
             self.assertEqual(anchors, ["my-model", "my-model", str(root / "iter1")])
             for i, cmd in enumerate(updates):
-                rows = Columns.load(cmd[cmd.index("--preference_data_dir") + 1])
+                data = Path(cmd[cmd.index("--preference_data_dir") + 1])
+                self.assertEqual(data.parent, root / f"iter{i+1}")
+                rows = Columns.load(data)
                 for side, expected in (("chosen", -1.0), ("rejected", -2.0)):
                     self.assertEqual(rows["logp_ref_" + side], [expected])
                     self.assertEqual(rows["logp_t_" + side], [expected - 3.0 * i])
-
-    def test_xpo_keeps_frozen_reference_and_accumulates_each_round(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "custom output"
-            models, anchors, updates = self.run_two_rounds("xpo", root)
-            self.assertEqual(models, ["my-model", "my-model", str(root / "iter1"), "my-model"])
-            self.assertEqual(anchors, ["my-model", "my-model"])
-            self.assertEqual([float(u[u.index("--alpha") + 1]) for u in updates], [0.05, 0])
-            for i, cmd in enumerate(updates, 1):
-                expected = [str(root / f"iter{t}/preference_data_with_ref") for t in range(1, i + 1)]
-                start = cmd.index("--preference_data_dirs") + 1
-                self.assertEqual(cmd[start:start+i], expected)

@@ -58,7 +58,7 @@ Length-controlled win rates at iteration 3, judged by GPT-4o mini. The
 On both Llama runs with paired checkpoints, the learner outscored the explorer.
 
 <details>
-<summary><strong>Compare all six methods on AlpacaEval 2, MT-Bench and Arena-Hard</strong></summary>
+<summary><strong>Compare all five methods on AlpacaEval 2, MT-Bench and Arena-Hard</strong></summary>
 
 These tables compare iteration 3 with the base model. DENPO, INPO and ONPO
 use the same inverse step size, `9.375e-4`. At this setting INPO scores
@@ -77,7 +77,6 @@ GPT-4o mini as judge. Higher is better.
 | ONPO | 57.80 | 7.13 | 45.60 |
 | SPPO | 47.46 | 7.13 | 48.60 |
 | Iterative DPO | 53.12 | 6.76 | 54.50 |
-| XPO | 47.06 ± 1.46 | 6.91 ± 0.06 | 45.33 ± 2.57 |
 
 ### Qwen3-8B
 
@@ -90,7 +89,6 @@ GPT-4o mini as judge. Higher is better.
 | ONPO | 77.76 | 8.00 | 92.10 |
 | SPPO | 78.12 | 8.19 | 92.50 |
 | Iterative DPO | 76.81 | 8.02 | 92.50 |
-| XPO | 74.89 | 8.18 | 93.20 |
 
 </details>
 
@@ -122,10 +120,10 @@ python scripts/report_results.py --html enpo.html
 
 ## Training
 
-Use [train.py](train.py) for all six methods. Each [algorithm specification](algos/specs/)
+Use [train.py](train.py) for all five methods. Each [algorithm specification](algos/specs/)
 includes pseudocode, the training objective and hyperparameters for both models.
 
-[DENPO](algos/specs/enpo.md) · [INPO](algos/specs/inpo.md) · [XPO](algos/specs/xpo.md) · [Iterative DPO](algos/specs/iterative_dpo.md) · [ONPO](algos/specs/onpo.md) · [SPPO](algos/specs/sppo.md)
+[DENPO](algos/specs/enpo.md) · [INPO](algos/specs/inpo.md) · [Iterative DPO](algos/specs/iterative_dpo.md) · [ONPO](algos/specs/onpo.md) · [SPPO](algos/specs/sppo.md)
 
 Try a complete training iteration in a fresh Python 3.11 environment.
 The demo trains a tiny random policy on eight local prompts using a tiny

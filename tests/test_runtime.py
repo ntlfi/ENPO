@@ -212,9 +212,6 @@ class AccelerateWrapperTests(unittest.TestCase):
                 ("train_enpo_step_a", "run_train_enpo_step_a",
                  dict(training, eta=0.2, tau=0.1, alpha=0.1)),
                 ("train_enpo_step_b", "run_train_enpo_step_b", dict(training, beta=0.1)),
-                ("train_xpo", "run_train_xpo", dict(policy_path="policy",
-                 preference_data_dirs=["data-a", "data-b"], output_dir=tmp,
-                 beta=0.1, alpha=0.2, seed=9, wandb_run_name="xpo-test")),
                 ("precompute", "run_precompute_logp", dict(model_path="model",
                  dataset_dir="data", output_dataset_dir=tmp,
                  logp_chosen_field="chosen", logp_rejected_field="rejected",
@@ -222,10 +219,6 @@ class AccelerateWrapperTests(unittest.TestCase):
                 ("score", "run_score", dict(scoring, prompts=["prompt"], instructions=["instruction"],
                  message_lists=[[]], completions_file="completions", iter_dir=tmp,
                  margin_keep_pct=0.6)),
-                ("score_xpo", "run_score_xpo", dict(scoring, prompts=["prompt"],
-                 instructions=["instruction"], message_lists=[[]],
-                 completions_pi_file="pi", completions_ref_file="ref",
-                 iter_dir=tmp, margin_keep_pct=0.6)),
                 ("score_enpo", "run_score_enpo", dict(scoring, triples_dataset_dir="data",
                  output_dataset_dir=tmp)),
             ]
@@ -278,7 +271,7 @@ class ReleaseClosureTests(unittest.TestCase):
     def test_release_has_only_requested_runner_entrypoints(self):
         self.assertEqual(
             {path.stem for path in (Path(REPO_ROOT) / "runners").glob("*.py")},
-            {"__init__", "enpo", "inpo", "xpo", "baseline"},
+            {"__init__", "enpo", "inpo", "baseline"},
         )
 
     def test_retained_local_imports_resolve(self):

@@ -26,6 +26,12 @@ def recipe(script, *options):
 
 
 class TrainTests(unittest.TestCase):
+    def test_each_released_method_has_one_specification(self):
+        self.assertEqual(set(train.METHODS), {"denpo", "inpo", "iterative_dpo", "onpo", "sppo"})
+        specs = Path(REPO_ROOT) / "algos" / "specs"
+        expected = {"enpo" if name == "denpo" else name for name in train.METHODS}
+        self.assertEqual({path.stem for path in specs.glob("*.md")}, expected)
+
     def test_paper_settings_match_existing_recipes(self):
         for method in train.METHODS:
             name = "enpo" if method == "denpo" else method
@@ -37,8 +43,6 @@ class TrainTests(unittest.TestCase):
                         legacy = recipe("run_ablation", "full")
                     elif name == "inpo":
                         legacy = recipe("run_inpo", "--eta", "9.375e-4", "--tau", "6.25e-4", "--seed", "2")
-                    elif name == "xpo":
-                        legacy = recipe("run_xpo", "--seed", "2")
                     else:
                         legacy = recipe("run_baseline", method)
                     _, args = train.parse([method, "--model", model, "--gpus", "8"])
@@ -74,16 +78,13 @@ class TrainTests(unittest.TestCase):
 
     def test_small_runs_and_explicit_overrides(self):
         self.assertEqual(recipe("run_enpo", "--num_prompts", "10").m_train_per_iter, 10)
-        self.assertEqual(recipe("run_xpo", "--num_iterations", "1").alpha_schedule, "1e-5")
-        _, short = train.parse(["xpo", "--iterations=2"])
-        self.assertEqual(short.alpha_schedule, "1e-5,5e-6")
-        _, explicit = train.parse(["xpo", "--iterations=1", "--alpha_schedule=0.3"])
-        self.assertEqual(explicit.alpha_schedule, "0.3")
+        _, args = train.parse(["denpo", "--prompts", "10", "--iterations=2", "--m-train-per-iter=5"])
+        self.assertEqual((args.num_prompts, args.num_iterations, args.m_train_per_iter), (10, 2, 5))
 
     def test_invalid_plans_are_rejected_before_downloads(self):
-        for argv in ("denpo --tau 1", "denpo --n-pair 0", "xpo --iterations 4",
+        for argv in ("denpo --tau 1", "denpo --n-pair 0", "denpo --alpha -1",
                      "denpo --n-completions 3", "onpo --eta nan", "inpo --n-completions 1",
-                     "xpo --alpha-schedule 1,2", "sppo --oracle pairrm --gpus 0",
+                     "inpo --margin-keep-pct 0", "sppo --oracle pairrm --gpus 0",
                      "denpo --demo --model llama", "dpo --iterations 0", "sppo --method onpo",
                      "inpo --backend vllm --gpus 0", "denpo --gpus 2 --vllm-tp-size 4"):
             with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

@@ -1,4 +1,4 @@
-"""Dependency-free argument definitions shared by train.py and the four runners."""
+"""Dependency-free argument definitions shared by train.py and the training runners."""
 import argparse
 import math
 from pathlib import Path
@@ -11,6 +11,8 @@ MODELS = {"llama": LLAMA, "qwen3": QWEN}
 
 
 def runner_parser(runner, *, recipe=False):
+    if runner not in ("enpo", "inpo", "baseline"):
+        raise ValueError(f"Unknown runner: {runner}")
     p = argparse.ArgumentParser(allow_abbrev=False,
                                 formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     baseline = runner == "baseline"
@@ -61,9 +63,6 @@ def runner_parser(runner, *, recipe=False):
         p.add_argument("--sample_seed", type=int, default=0)
         p.add_argument("--no_buffer", action="store_true", help="Use only fresh pairs")
         p.add_argument("--buffer", dest="no_buffer", action="store_false", help="Replay past pairs")
-    elif runner == "xpo":
-        p.add_argument("--beta", type=float, default=0.05)
-        p.add_argument("--alpha_schedule", help="One alpha per iteration, defaults to the prefix of 1e-5,5e-6,0")
     elif baseline:
         gen.add_argument("--oracle", choices=("skywork", "pairrm"), default="skywork")
         gen.add_argument("--pairrm_batch_size", type=int, default=16)
@@ -104,15 +103,6 @@ def validated(p, runner, args):
             p.error("--alpha and --sample_seed must be nonnegative")
         if args.m_train_per_iter is None:
             args.m_train_per_iter = args.num_prompts
-    if runner == "xpo":
-        if args.alpha_schedule is None:
-            args.alpha_schedule = ",".join(("1e-5", "5e-6", "0")[:args.num_iterations])
-        try:
-            alphas = list(map(float, args.alpha_schedule.split(",")))
-        except ValueError:
-            p.error("--alpha_schedule must contain comma-separated numbers")
-        if len(alphas) != args.num_iterations or not all(math.isfinite(a) and a >= 0 for a in alphas):
-            p.error("provide one nonnegative --alpha_schedule value per iteration, e.g. 1e-5,5e-6,0")
     if runner == "baseline":
         validate_training_options(p, args)
         if args.method != "sppo" and (args.oracle == "pairrm" or args.trl_max_prompt_length is not None):

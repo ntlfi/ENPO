@@ -40,7 +40,7 @@ class QwenTests(unittest.TestCase):
             [user], tokenize=False, add_generation_prompt=True, enable_thinking=False)
 
     def test_all_qwen_recipes(self):
-        for variant in ("enpo", "enpo-no-explorer", "enpo-weak", "inpo", "xpo",
+        for variant in ("enpo", "enpo-no-explorer", "enpo-weak", "inpo",
                         "onpo", "sppo", "iterative_dpo", "sppo_pairrm"):
             with self.subTest(variant=variant):
                 args = launch(variant)

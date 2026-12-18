@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        method: [denpo, inpo, xpo, iterative_dpo, onpo, sppo]
+        method: [denpo, inpo, iterative_dpo, onpo, sppo]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
