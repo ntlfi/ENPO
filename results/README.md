@@ -10,7 +10,7 @@ a standalone interactive report and uses only the Python standard library.
 The second also requires Matplotlib.
 
 ```bash
-python scripts/report_results.py --html enpo.html --overview results/overview.svg
+python scripts/report_results.py --html enpo.html --overview results/ae2-comparison.svg
 python scripts/report_results.py --plot results/llama.png
 ```
 

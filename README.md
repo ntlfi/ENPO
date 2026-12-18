@@ -51,7 +51,7 @@ On Llama-3-8B-Instruct, DENPO reaches **58.33%** on AlpacaEval 2,
 settings. On Qwen3-8B, the **explorer** reaches **82.90%**, beating the
 learner by **4.03 points** in the same run.
 
-![AlpacaEval 2 length-controlled win rates. Llama base 34.83%, INPO 53.69%, DENPO learner 58.33%. Qwen base 71.21%, DENPO learner 78.87%, explorer 82.90%.](results/overview.svg)
+![AlpacaEval 2 length-controlled win rates. Llama base 34.83%, INPO 53.69%, DENPO learner 58.33%. Qwen base 71.21%, DENPO learner 78.87%, explorer 82.90%.](results/ae2-comparison.svg)
 
 Length-controlled win rates at iteration 3, judged by GPT-4o mini. The
 [Llama sweep](results/README.md#step-size-sweep) compares four settings.

@@ -21,7 +21,7 @@ class ResultsTests(unittest.TestCase):
                 self.assertIn(heading + "\n\n" + table, (directory / "README.md").read_text())
 
     def test_overview_matches_measurements(self):
-        figure = report.ROOT / "results" / "overview.svg"
+        figure = report.ROOT / "results" / "ae2-comparison.svg"
         self.assertEqual(report.overview(self.rows), figure.read_text(encoding="utf-8"))
 
     def test_interactive_report(self):
