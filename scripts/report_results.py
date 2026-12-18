@@ -1,6 +1,8 @@
 """Summarize the released checkpoints without training or contacting a judge."""
 import argparse
+import base64
 import csv
+import json
 from pathlib import Path
 from statistics import mean, stdev
 
@@ -49,14 +51,18 @@ def cell(stats):
     return f"{avg:.2f}" if sd is None else f"{avg:.2f} ± {sd:.2f}"
 
 
+def comparison_methods(model):
+    outputs = (LEARNER, EXPLORER) if model == QWEN else (LEARNER,)
+    return ("Base", *outputs, "INPO", "ONPO", "SPPO", "Iterative DPO", "XPO")
+
+
 def tables(rows):
     for model in (LLAMA, QWEN):
         yield f"### {model}"
         yield ""
         yield "| Method | AE2-mini LC (%) | MT-Bench | Arena-Hard (%) |"
         yield "| --- | ---: | ---: | ---: |"
-        outputs = (LEARNER, EXPLORER) if model == QWEN else (LEARNER,)
-        for method in ("Base", *outputs, "INPO", "ONPO", "SPPO", "Iterative DPO", "XPO"):
+        for method in comparison_methods(model):
             values = [cell(scores(rows, method, metric, model=model)) for metric in METRICS]
             yield "| " + " | ".join([method, *values]) + " |"
         yield ""
@@ -75,6 +81,62 @@ def tables(rows):
     for method in (LEARNER, "SFT only", "Explorer only", "Neither"):
         values = [cell(scores(rows, method, iteration=i)) for i in range(1, 4)]
         yield "| " + " | ".join([method, *values]) + " |"
+
+
+def overview(rows):
+    """Render the README comparison as an SVG. Each track spans 0–100%."""
+    groups = [
+        (LLAMA, "Best tested settings · 3 runs", ("Base", "INPO", LEARNER)),
+        (QWEN, "Both checkpoints · 1 run", ("Base", LEARNER, EXPLORER)),
+    ]
+    colors = {"Base": "#899ba8", "INPO": "#405c78", LEARNER: "#008272", EXPLORER: "#c57018"}
+    svg = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="408" viewBox="0 0 800 408"',
+        '     font-family="Arial, sans-serif" font-size="20" fill="#102c3c" role="img">',
+        '<title>AlpacaEval 2 length-controlled win rate at iteration 3 versus the base model</title>',
+        '<rect width="800" height="408" rx="16" fill="#f2f7f9"/>',
+        '<path d="M26 204H774" stroke="#cbdce2" stroke-width="2"/>',
+    ]
+    for i, (model, note, methods) in enumerate(groups):
+        y = 42 + 196 * i
+        svg += [
+            f'<text x="28" y="{y}" font-size="24" font-weight="bold">{model}</text>',
+            f'<text x="772" y="{y}" text-anchor="end" fill="#415e71">{note}</text>',
+        ]
+        for method in methods:
+            if model == LLAMA and method != "Base":
+                value = max(scores(rows, method, step=step)[0] for step in GRID)
+            else:
+                value = scores(rows, method, model=model)[0]
+            y += 44
+            svg += [
+                f'<text x="28" y="{y}">{method}</text>',
+                f'<rect x="200" y="{y-16}" width="470" height="18" rx="5" fill="#dce7eb"/>',
+                f'<rect x="200" y="{y-16}" width="{4.7*value:.2f}" height="18" rx="5" fill="{colors[method]}"/>',
+                f'<text x="772" y="{y}" text-anchor="end" font-weight="bold">{value:.2f}%</text>',
+            ]
+    return "\n".join([*svg, "</svg>", ""])
+
+
+def html_report(rows):
+    """Build a portable report from the same comparisons as the Markdown tables."""
+    comparisons = {
+        model: {
+            metric: {method: scores(rows, method, metric, model=model)
+                     for method in comparison_methods(model)}
+            for metric in METRICS
+        }
+        for model in (LLAMA, QWEN)
+    }
+    # Only the Llama AE2 sweep has all three methods at every step size.
+    sweep = {step: {method: scores(rows, method, step=step) for method in METHODS}
+             for step in GRID}
+    data = json.dumps({"comparisons": comparisons, "sweep": sweep}, allow_nan=False)
+    artwork = base64.b64encode((ROOT / "assets/enpo.svg").read_bytes()).decode("ascii")
+    template = Path(__file__).with_name("report_template.html").read_text(encoding="utf-8")
+    return (template.replace("{{ARTWORK}}", artwork)
+            .replace("{{OVERVIEW}}", overview(rows))
+            .replace("{{DATA}}", data))
 
 
 def plot(rows, output):
@@ -116,10 +178,16 @@ def plot(rows, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--html", type=Path, help="Save an interactive, standalone HTML report")
+    parser.add_argument("--overview", type=Path, help="Also save the README comparison (SVG)")
     parser.add_argument("--plot", type=Path, help="Also save the Llama figure (requires matplotlib)")
     args = parser.parse_args()
     rows = read_results()
     print("\n".join(tables(rows)))
+    if args.html:
+        args.html.write_text(html_report(rows), encoding="utf-8")
+    if args.overview:
+        args.overview.write_text(overview(rows), encoding="utf-8")
     if args.plot:
         plot(rows, args.plot)
 

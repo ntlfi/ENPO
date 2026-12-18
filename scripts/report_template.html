@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ENPO · Benchmark results · ICLR 2027</title>
+  <style>
+    * { box-sizing: border-box }
+    :root { --ink: #091c2b; --teal: #007568; --muted: #496175; --rule: #d8e1e6 }
+    body { margin: 0; color: var(--ink); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif }
+    header { background: var(--ink); color: #f7fbff }
+    .wrap { width: 91%; max-width: 1100px; margin: auto }
+    noscript svg { max-width: 100%; height: auto }
+    header .wrap { position: relative; padding: 30px 0 32px }
+    .art { position: absolute; top: 0; right: -4%; bottom: 0; left: 52%; overflow: hidden; pointer-events: none;
+           -webkit-mask-image: linear-gradient(90deg, transparent, black 26%);
+           mask-image: linear-gradient(90deg, transparent, black 26%) }
+    .art img { position: absolute; width: 200%; right: 0; height: 100%; object-fit: fill }
+    nav, .actions, .top, footer, .switch, .tabs { display: flex; align-items: center }
+    nav { font-weight: 750; letter-spacing: .14em; font-size: 13px; color: #7ef6d9 }
+    nav strong { font-size: 24px; letter-spacing: -.04em; line-height: 1; color: white }
+    nav span { margin-left: 18px; border-left: 1px solid #526b7b; padding-left: 18px }
+    h1 { font-size: 36px; font-size: clamp(24px, 3.2vw, 38px); margin: 20px 0 10px; line-height: 1.13;
+         letter-spacing: -.045em; max-width: 55%; position: relative; text-wrap: balance }
+    .authors { color: #c6d5de; font-size: 15px; margin: 0; position: relative }
+    .actions { position: relative; margin-top: 20px; font-size: 14px; font-weight: 650 }
+    .actions a + a, .tabs button + button { margin-left: 24px }
+    a { color: inherit; text-decoration: none }
+    a:hover { text-decoration: underline }
+    .paper { background: #79f2d6; color: var(--ink); padding: 9px 16px; border-radius: 7px }
+    button, select { font: inherit; cursor: pointer; color: inherit; border: 0; background: transparent }
+    :focus-visible { outline: 3px solid #418aed; outline-offset: 3px }
+    main { padding: 32px 0 26px }
+    .top, footer { justify-content: space-between; gap: 14px }
+    h2 { font-size: 28px; letter-spacing: -.04em; margin: 0 }
+    .switch { border: 1px solid var(--rule); border-radius: 10px; padding: 3px }
+    .switch button, .tabs button { font-weight: 650; font-size: 14px; color: var(--muted) }
+    .switch button { padding: 9px 16px; border-radius: 7px; flex-grow: 1 }
+    .switch [aria-pressed="true"] { background: var(--ink); color: white }
+    button[aria-pressed="false"]:hover { color: var(--teal); background: #f2f8f8 }
+    .grid { display: grid; grid-template-columns: minmax(0, 1fr) 30%; gap: 5%; margin: 23px 0 }
+    .tabs { border-bottom: 1px solid var(--rule) }
+    .tabs button { padding: 8px 0 13px; border-bottom: 3px solid transparent; margin-bottom: -1px }
+    .tabs [aria-pressed="true"] { color: var(--teal); border-color: currentColor }
+    #metric { font-size: 14px; margin: 18px 0; color: var(--muted) }
+    .row { display: grid; grid-template-columns: 134px 1fr 125px; align-items: center;
+           font-variant-numeric: tabular-nums; gap: 12px; font-size: 15px; min-height: 37px }
+    .row span:last-child { text-align: right }
+    .row small { font-size: 13px; color: var(--muted); font-weight: 400 }
+    .row.focus { font-weight: 700 }
+    .track, .bar { border-radius: 3px; height: 14px }
+    .track { background: #edf2f5 }
+    .bar { background: #607d94 }
+    .key, #note { font-size: 14px; color: var(--muted); line-height: 1.55; margin: 17px 0 0 }
+    aside { background: #f1f6f7; border-radius: 15px; padding: 24px; align-self: start }
+    #setting { padding-bottom: 19px; margin-bottom: 19px; border-bottom: 1px solid #cddce2 }
+    label, #contrast { font-size: 14px; font-weight: 650 }
+    select { font-size: 15px; width: 100%; margin: 9px 0 0; padding: 10px; background: white;
+             border-radius: 7px; border: 1px solid #bfcdd4 }
+    #delta { font-size: 45px; letter-spacing: -.05em; font-weight: 700; line-height: 1.3 }
+    #delta small { letter-spacing: -.02em; font-size: 17px }
+    #detail { font-size: 15px; margin: 2px 0 0; font-variant-numeric: tabular-nums }
+    footer { flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: 19px;
+             font-size: 14px; color: var(--muted) }
+    footer button { font-weight: 650; color: var(--teal); padding: 8px 0 }
+    footer button:hover { text-decoration: underline }
+    @media screen and (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; gap: 20px }
+      .art { left: 56%; height: 72% }
+      .authors { max-width: 58% }
+      aside { padding: 19px }
+      #setting { max-width: 350px }
+    }
+    @media screen and (max-width: 650px) {
+      header .wrap { padding: 23px 0 }
+      .art { height: 89px; width: 179px; top: 0; right: -4%; left: auto;
+             -webkit-mask-image: linear-gradient(transparent, black 10%, black 70%, transparent);
+             mask-image: linear-gradient(transparent, black 10%, black 70%, transparent) }
+      .art img { right: -7% }
+      h1, .authors { max-width: none }
+      h1 { margin-top: 44px; font-size: 27px }
+      .authors { font-size: 14px; text-wrap: balance }
+      nav { font-size: 11px; letter-spacing: .06em }
+      nav span { margin-left: 10px; padding-left: 10px }
+      nav strong { font-size: 21px }
+      .actions a + a { margin-left: 14px }
+      .tabs button + button { margin-left: 0 }
+      .paper { padding: 9px 10px }
+      .top { display: block }
+      .actions { font-size: 13px }
+      .switch { margin-top: 12px }
+      .tabs { gap: 0; justify-content: space-between }
+      .tabs button, .switch button { font-size: 13px }
+      .switch button { padding: 10px 4px }
+      .row { grid-template-columns: 1fr auto; gap: 5px; margin-bottom: 12px }
+      .track { grid-area: 2/1/3/3 }
+      .track, .bar { height: 9px }
+      main { padding: 20px 0 }
+      .grid { margin-top: 12px }
+      h2 { font-size: 24px }
+    }
+    @media print {
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact }
+      .wrap { width: 100% }
+      header .wrap { padding: 20px }
+      .actions, footer button, button[aria-pressed="false"] { display: none }
+      .grid { display: block }
+      aside { margin-top: 18px; break-inside: avoid }
+      .row { min-height: 30px }
+      .art { right: 0; height: 85% }
+      .authors { max-width: 58% }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="art" aria-hidden="true"><img alt="" src="data:image/svg+xml;base64,{{ARTWORK}}"></div>
+    <nav><strong>ENPO</strong><span>ICLR 2027</span></nav>
+    <h1>Efficient Exploration for Iterative Nash Preference Optimization</h1>
+    <p class="authors">Tianlong Nan · Xiaopeng Li · Christian Kroer · Tianyi Lin</p>
+    <div class="actions">
+      <a class="paper" href="https://openreview.net/pdf?id=MkGCt28yKg">Read paper</a>
+      <a href="https://github.com/ntlfi/ENPO">GitHub</a>
+      <a href="https://openreview.net/forum?id=MkGCt28yKg">OpenReview</a>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <noscript>
+    <style>.top, .grid { display: none }</style>
+    <h2>AlpacaEval 2</h2>
+    <p>Length-controlled win rates at iteration 3, judged by GPT-4o mini. Enable JavaScript for all comparisons.</p>
+    {{OVERVIEW}}
+  </noscript>
+  <div class="top">
+    <h2>Benchmark results</h2>
+    <div class="switch" role="group" aria-label="Model">
+      <button aria-pressed="true">Llama-3-8B-Instruct</button>
+      <button aria-pressed="false">Qwen3-8B</button>
+    </div>
+  </div>
+  <div class="grid">
+    <section aria-label="Comparison">
+      <div class="tabs" role="group" aria-label="Benchmark">
+        <button value="ae2_mini_lc" aria-pressed="true">AlpacaEval 2</button>
+        <button value="mt_bench" aria-pressed="false">MT-Bench</button>
+        <button value="arena_hard" aria-pressed="false">Arena-Hard</button>
+      </div>
+      <p id="metric"></p>
+      <div id="chart"></div>
+      <p class="key">Iteration 3 vs. the starting model · GPT-4o mini judge<br>
+        ± shows one sample standard deviation over three runs. Other scores are single observations.</p>
+    </section>
+    <aside>
+      <div id="setting">
+        <label for="step">Llama step size</label>
+        <select id="step"><option value="best">Best tested per method</option></select>
+      </div>
+      <div aria-live="polite" aria-atomic="true">
+        <div id="contrast"></div>
+        <div id="delta"></div>
+        <p id="detail"></p>
+        <p id="note"></p>
+      </div>
+    </aside>
+  </div>
+  <footer>
+    <a href="https://github.com/ntlfi/ENPO">github.com/ntlfi/ENPO</a>
+    <button onclick="window.print()">Print / Save PDF</button>
+  </footer>
+</main>
+<script id="scores" type="application/json">{{DATA}}</script>
+<script>
+  const byId = id => document.getElementById(id);
+  const {comparisons, sweep} = JSON.parse(byId("scores").textContent);
+  const metrics = {
+    ae2_mini_lc: "Length-controlled win rate (%) · 805 prompts",
+    mt_bench: "Mean score (0–10) · 80 two-turn questions",
+    arena_hard: "Win rate (%) vs. GPT-4-0314 · 500 prompts"
+  };
+  const step = byId("step");
+  Object.keys(sweep).forEach((key, i) => step.add(new Option((2 ** i) + "×  ·  1/η = " + key, key)));
+  const learner = "DENPO learner", explorer = "DENPO explorer";
+  const colors = {[learner]: "#008272", [explorer]: "#c57018", Base: "#a5b5bf"};
+
+  function render() {
+    const model = document.querySelector('.switch [aria-pressed="true"]').textContent;
+    const metric = document.querySelector('.tabs [aria-pressed="true"]').value;
+    const isQwen = model === "Qwen3-8B";
+    const useSweep = !isQwen && metric === "ae2_mini_lc";
+    const percent = metric !== "mt_bench";
+    const rows = {...comparisons[model][metric]};
+    byId("setting").hidden = !useSweep;
+    if (useSweep) {
+      if (step.value === "best") {
+        for (const point of Object.values(sweep)) {
+          for (const [name, stats] of Object.entries(point)) {
+            if (stats[0] > rows[name][0]) rows[name] = stats;
+          }
+        }
+      } else {
+        Object.assign(rows, sweep[step.value]);
+      }
+    }
+    byId("metric").textContent = metrics[metric];
+    const format = x => x.toFixed(2) + (percent ? "%" : "");
+    const chart = byId("chart");
+    chart.textContent = "";
+    const ranking = Object.entries(rows).sort((a, b) => b[1][0] - a[1][0]);
+    for (const [name, [mean, sd]] of ranking) {
+      const row = document.createElement("div");
+      row.className = (name === learner || name === explorer) ? "row focus" : "row";
+      row.innerHTML = '<span></span><div class="track"><div class="bar"></div></div><span></span>';
+      row.firstChild.textContent = name;
+      const bar = row.querySelector(".bar");
+      bar.style.width = mean * (percent ? 1 : 10) + "%";
+      if (colors[name]) bar.style.background = colors[name];
+      row.lastChild.textContent = format(mean);
+      if (sd !== null) {
+        const error = document.createElement("small");
+        error.textContent = " ± " + sd.toFixed(2);
+        row.lastChild.append(error);
+      }
+      chart.append(row);
+    }
+
+    const [first, second] = isQwen ? [explorer, learner] : [learner, "INPO"];
+    const a = rows[first][0], b = rows[second][0];
+    const difference = (a - b).toFixed(2);
+    byId("contrast").textContent = isQwen ? "Explorer vs. learner" : "DENPO learner vs. INPO";
+    byId("delta").innerHTML = (difference > 0 ? "+" : "") + difference +
+      (percent ? " <small>pp</small>" : " <small>points</small>");
+    byId("detail").textContent = format(a) + " vs. " + format(b);
+    let note = "DENPO, INPO and ONPO use 1/η = 9.375e-4. SPPO uses 1e-3.";
+    if (isQwen) {
+      note = "The learner and explorer come from a single training run with thinking disabled.";
+      if (metric === "arena_hard") note += " Longer explorer answers may affect this win rate.";
+    } else if (useSweep) {
+      note = "The sweep varies the step size for DENPO, INPO and ONPO. The KL coefficient also changes at 4× and 8×. Other methods stay fixed.";
+    }
+    byId("note").textContent = note;
+  }
+
+  for (const group of document.querySelectorAll('[role="group"]')) {
+    const buttons = group.querySelectorAll("button");
+    for (const button of buttons) {
+      button.onclick = () => {
+        for (const item of buttons) item.setAttribute("aria-pressed", item === button);
+        render();
+      };
+    }
+  }
+  step.onchange = render;
+  render();
+</script>
+</body>
+</html>

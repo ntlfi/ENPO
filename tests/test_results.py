@@ -1,4 +1,5 @@
 """Recompute the displayed tables from the per-checkpoint measurements."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,27 @@ class ResultsTests(unittest.TestCase):
             directory = report.ROOT / "results" if heading.startswith("### Llama ") else report.ROOT
             with self.subTest(heading=heading):
                 self.assertIn(heading + "\n\n" + table, (directory / "README.md").read_text())
+
+    def test_overview_matches_measurements(self):
+        figure = report.ROOT / "results" / "overview.svg"
+        self.assertEqual(report.overview(self.rows), figure.read_text(encoding="utf-8"))
+
+    def test_interactive_report(self):
+        html = report.html_report(self.rows)
+        self.assertIn("data:image/svg+xml;base64,", html)
+        self.assertNotIn("{{", html)
+        self.assertIn(report.overview(self.rows), html)
+        data = json.loads(html.split('type="application/json">')[1].split("</script>")[0])
+        for model in (report.LLAMA, report.QWEN):
+            for metric in report.METRICS:
+                view = data["comparisons"][model][metric]
+                self.assertEqual(tuple(view), report.comparison_methods(model))
+                for method, stats in view.items():
+                    self.assertEqual(tuple(stats), report.scores(self.rows, method, metric, model=model))
+        self.assertEqual(tuple(data["sweep"]), report.GRID)
+        for step, point in data["sweep"].items():
+            for method in report.METHODS:
+                self.assertEqual(tuple(point[method]), report.scores(self.rows, method, step=step))
 
     def test_aggregate_runs_and_keep_outputs_distinct(self):
         scores = report.scores

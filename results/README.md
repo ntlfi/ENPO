@@ -3,9 +3,19 @@
 The [main tables](../README.md#results) follow the authors’ OpenReview
 [iteration-3 comparison](https://openreview.net/forum?id=MkGCt28yKg&noteId=PhuJrO7HGr)
 and [four-way ablation](https://openreview.net/forum?id=MkGCt28yKg&noteId=psk486ESYu).
-Use `python scripts/report_results.py` from the repository root to compute
-the tables from [benchmarks.csv](benchmarks.csv). This reads saved scores
-and makes no model or API calls.
+
+Run the reporting script from the repository root to rebuild the tables
+and figures from [benchmarks.csv](benchmarks.csv). The first command adds
+a standalone interactive report and uses only the Python standard library.
+The second also requires Matplotlib.
+
+```bash
+python scripts/report_results.py --html enpo.html --overview results/overview.svg
+python scripts/report_results.py --plot results/llama.png
+```
+
+The script reads recorded evaluations and makes no model or API calls.
+This release excludes weights, generated text and benchmark judge pipelines.
 
 ## Reading the CSV
 
@@ -45,8 +55,13 @@ and 2, compared with 57.88 and 59.47 for the corresponding learners.
 
 ## Step-size sweep
 
-Both tables below report AE2-mini LC in percent. Larger steps correspond to
-smaller values of 1/η. The two largest steps also use smaller KL coefficients.
+![Llama AE2-mini LC across four step sizes at iteration 3 and across three iterations at the largest step size.](llama.png)
+
+The left panel compares settings at iteration 3. The right panel tracks the
+largest step size through training. Error bars show one sample standard
+deviation over three runs. ONPO has one run per setting. Larger steps
+correspond to smaller values of 1/η. The two largest steps also use
+smaller KL coefficients.
 
 ### Llama step sizes at iteration 3
 
@@ -87,7 +102,8 @@ bash scripts/run_baseline.sh onpo --eta 533.3333 --output_dir outputs/onpo_4x
 | Explorer only | 42.68 ± 0.27 | 57.53 ± 2.70 | 55.57 ± 4.81 |
 | Neither | 42.91 ± 1.64 | 49.35 ± 1.55 | 52.75 ± 1.59 |
 
-All four variants use 1/η = 9.375e-4 and τ = 6.25e-4. The learner update
+The table reports AE2-mini LC in percent. All four variants use
+1/η = 9.375e-4 and τ = 6.25e-4. The learner update
 uses a single pair per prompt. SFT adds an on-policy log-likelihood term.
 Turning off exploration draws both sides independently from the learner
 and skips Step B. The four comparator responses still come from the learner.

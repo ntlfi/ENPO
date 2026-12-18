@@ -1,6 +1,6 @@
 # Iterative DPO, ONPO and SPPO
 
-Run these commands from the repository root after [setting up training](../README.md).
+Run these commands from the repository root after [setting up training](../TRAINING.md#setup).
 Each starts a separate seed-2 Llama-3-8B-Instruct run. Prefix a command with
 `DRY_RUN=1` to inspect it without starting training.
 
