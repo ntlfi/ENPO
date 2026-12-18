@@ -1,6 +1,6 @@
 # What does the explorer sample?
 
-Iteration 2 is the first round in which [DENPO](../algos/denpo.md) samples from a trained explorer.
+Iteration 2 is the first round in which [DENPO](../algos/specs/enpo.md) samples from a trained explorer.
 For each prompt, the learner generates a response `y` and four more responses
 `z`. The explorer generates `y′`. With `--no_explorer`, the learner also generates
 `y′` in a separate draw. The training reward model scores all six responses.

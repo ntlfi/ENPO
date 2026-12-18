@@ -75,7 +75,7 @@ python train.py denpo --model qwen3 --gpus 8
 | Llama | 2 | Previous explorer | `outputs/llama/denpo/seed2/` |
 | Qwen3 | 1 | Learner before its update | `outputs/qwen3/denpo/seed2/` |
 
-The [DENPO learner update](algos/denpo.md#step-a-update-the-learner) uses one sampled pair per
+The [DENPO learner update](algos/specs/enpo.md#step-a-update-the-learner) uses one sampled pair per
 prompt. Each `iterN/` directory contains the learner in `policy/` and the
 explorer in `adversary/`.
 
@@ -100,18 +100,18 @@ python train.py sppo --model llama --gpus 8
 
 | Method | How the policy updates | Policy checkpoint |
 | --- | --- | --- |
-| [INPO](algos/inpo.md) | Fits a log probability gap relative to the initial and current policies | `iterN/` |
-| [XPO](algos/xpo.md) | Trains on accumulated pairs from the current and reference policies | `iterN/` |
-| [Iterative DPO](algos/iterative_dpo.md) | Fits fresh pairs with a fixed reference | `iterN/` |
-| [ONPO](algos/onpo.md) | Updates the auxiliary model, then the sampling policy on the same pairs | `iterN/policy/` |
-| [SPPO](algos/sppo.md) | Fits a win-rate target for each response in the pair | `iterN/` |
+| [INPO](algos/specs/inpo.md) | Fits a log probability gap relative to the initial and current policies | `iterN/` |
+| [XPO](algos/specs/xpo.md) | Trains on accumulated pairs from the current and reference policies | `iterN/` |
+| [Iterative DPO](algos/specs/iterative_dpo.md) | Fits fresh pairs with a fixed reference | `iterN/` |
+| [ONPO](algos/specs/onpo.md) | Updates the auxiliary model, then the sampling policy on the same pairs | `iterN/policy/` |
+| [SPPO](algos/specs/sppo.md) | Fits a win-rate target for each response in the pair | `iterN/` |
 
 - Keep ONPO’s `iterN/aux/` alongside `iterN/policy/` to resume training.
 - DENPO and INPO take the inverse step size as `--eta`. ONPO and SPPO
   take the step size directly. See the [matched settings](results/README.md#step-size-sweep).
-- [XPO](algos/xpo.md#objective) uses `−α log π` in the minimized loss, as in the
+- [XPO](algos/specs/xpo.md#objective) uses `−α log π` in the minimized loss, as in the
   recorded runs. The reference specification uses `+α log π`.
-- SPPO uses Skywork by default. Its [PairRM recipe](algos/sppo.md#optional-pairrm-scoring)
+- SPPO uses Skywork by default. Its [PairRM recipe](algos/specs/sppo.md#optional-pairrm-scoring)
   also changes the sampling budget and optimizer.
 
 ## Ablations

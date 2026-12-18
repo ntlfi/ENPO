@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Direct ENPO (algos/denpo.md) uses one pair per prompt, proximal regularization
+Direct ENPO (algos/specs/enpo.md) uses one pair per prompt, proximal regularization
 and adversarial sampling. Each iteration has two updates.
 
   - Step A (exploit): OMD update with an on-policy proximal regularizer.
@@ -382,7 +382,7 @@ def main(args=None):
             )
 
         # ──────────────────────────────────────────────────────────────────
-        # Phase 2 — Build one learner–explorer pair per prompt (algos/denpo.md).
+        # Phase 2 — Build one learner–explorer pair per prompt (algos/specs/enpo.md).
         # Pair role is fixed by sample origin, NOT by Skywork comparison:
         #   chosen   = y_i  ~ π_t   (1 random sample from π_t pool)
         #   rejected = y'_i ~ π̂_t   (1 random sample from π̂_t pool)

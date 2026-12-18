@@ -84,7 +84,7 @@ step size.
 | 8× | 9.375e-4 | 6.25e-4 | 1066.6667 |
 
 For example, the following commands select the 4× row. Give each configuration
-its own output directory. The [SPPO comparison with PairRM](../algos/sppo.md#optional-pairrm-scoring)
+its own output directory. The [SPPO comparison with PairRM](../algos/specs/sppo.md#optional-pairrm-scoring)
 uses a separate scoring model. The main tables use Skywork.
 
 ```bash

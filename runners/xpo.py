@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Batch XPO — Exploratory Preference Optimization (algos/xpo.md, Xie et al. 2024).
+Batch XPO — Exploratory Preference Optimization (algos/specs/xpo.md, Xie et al. 2024).
 
 Each outer iteration t = 1..T:
   1a. Generate K=8 completions per prompt from π^(t).

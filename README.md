@@ -122,10 +122,10 @@ python scripts/report_results.py --html enpo.html
 
 ## Training
 
-Use [train.py](train.py) for all six methods. Change the method name to switch
-algorithms, or open a guide for its update rule and checkpoints.
+Use [train.py](train.py) for all six methods. Each [algorithm specification](algos/specs/)
+includes pseudocode, the training objective and hyperparameters for both models.
 
-[DENPO](algos/denpo.md) · [INPO](algos/inpo.md) · [XPO](algos/xpo.md) · [Iterative DPO](algos/iterative_dpo.md) · [ONPO](algos/onpo.md) · [SPPO](algos/sppo.md)
+[DENPO](algos/specs/enpo.md) · [INPO](algos/specs/inpo.md) · [XPO](algos/specs/xpo.md) · [Iterative DPO](algos/specs/iterative_dpo.md) · [ONPO](algos/specs/onpo.md) · [SPPO](algos/specs/sppo.md)
 
 Try a complete training iteration in a fresh Python 3.11 environment.
 The demo trains a tiny random policy on eight local prompts using a tiny

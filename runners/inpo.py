@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-INPO — Iterative Nash Policy Optimization (algos/inpo.md).
+INPO — Iterative Nash Policy Optimization (algos/specs/inpo.md).
 
 Each outer iteration t = 1..T:
   1. Generate n completions per prompt from π_t (vLLM, K-completion sampling).
