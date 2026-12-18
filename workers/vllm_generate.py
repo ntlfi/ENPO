@@ -34,13 +34,43 @@ Output JSON (--output):
 """
 import argparse
 import json
+from pathlib import Path
 import sys
 import time
 
-from vllm import LLM, SamplingParams
+
+def sampling_params(cfg):
+    """Reserve disjoint seeds for every prompt and every candidate in a run."""
+    from vllm import SamplingParams
+
+    n, size = cfg["n"], len(cfg["prompts"])
+    kwargs = dict(n=n, temperature=cfg["temperature"], top_p=cfg["top_p"],
+                  max_tokens=cfg["max_new_tokens"])
+    seed = cfg.get("seed")
+    if seed is None:
+        return SamplingParams(**kwargs)
+
+    # Runners pass seed + 100 * iteration + phase. vLLM adds 0..n-1
+    # to each request's seed, so adjacent seeds would share n-1 draws.
+    stride = 1_000_000_000
+    if size * n > stride or seed < 0 or seed * stride + size * n > 2**63:
+        raise ValueError("Requested generation exceeds the 63-bit sampling seed budget")
+    return [SamplingParams(seed=seed * stride + row * n, **kwargs) for row in range(size)]
+
+
+def write_completions(output, cfg, completions):
+    """Publish only complete generation results, since runners resume by filename."""
+    if len(completions) != len(cfg["prompts"]) or any(len(row) != cfg["n"] for row in completions):
+        raise RuntimeError("Generator did not produce the requested completions for every prompt")
+    partial = Path(str(output) + ".partial")
+    with partial.open("w") as f:
+        json.dump(completions, f)
+    partial.replace(output)
 
 
 def main():
+    from vllm import LLM
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--input",  required=True)
     ap.add_argument("--output", required=True)
@@ -52,6 +82,7 @@ def main():
         cfg = json.load(f)
 
     max_model_len = cfg.get("max_model_len", 1024 + cfg["max_new_tokens"])
+    sp = sampling_params(cfg)
 
     print(f"[vllm_generate] loading {cfg['model']} (TP={args.tensor_parallel_size})", file=sys.stderr)
     t0 = time.time()
@@ -67,25 +98,17 @@ def main():
     )
     print(f"[vllm_generate] model loaded in {time.time()-t0:.1f}s", file=sys.stderr)
 
-    sp = SamplingParams(
-        n=cfg["n"],
-        temperature=cfg["temperature"],
-        top_p=cfg["top_p"],
-        max_tokens=cfg["max_new_tokens"],
-        seed=cfg.get("seed"),
-    )
-
     print(f"[vllm_generate] generating {len(cfg['prompts'])} prompts × n={cfg['n']}", file=sys.stderr)
     t0 = time.time()
-    outputs = llm.generate(cfg["prompts"], sp)
+    # Chat templates already include special tokens, as in training and logp caching.
+    outputs = llm.generate(cfg["prompts"], sp, tokenization_kwargs={"add_special_tokens": False})
     dt = time.time() - t0
     n_total = len(cfg["prompts"]) * cfg["n"]
     print(f"[vllm_generate] generated {n_total} completions in {dt:.1f}s "
           f"({n_total/dt:.1f} comp/s)", file=sys.stderr)
 
     completions = [[o.text for o in out.outputs] for out in outputs]
-    with open(args.output, "w") as f:
-        json.dump(completions, f)
+    write_completions(args.output, cfg, completions)
     print(f"[vllm_generate] wrote {args.output}", file=sys.stderr)
 
 

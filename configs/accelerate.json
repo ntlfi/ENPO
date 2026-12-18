@@ -1,0 +1,6 @@
+{
+  "compute_environment": "LOCAL_MACHINE",
+  "distributed_type": "NO",
+  "gpu_ids": "all",
+  "use_cpu": false
+}

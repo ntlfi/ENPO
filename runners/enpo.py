@@ -71,7 +71,6 @@ Output policy: iter_dir/policy/ at the end. (π_{T+1} last-iterate; the spec
 returns π̄_T but we keep last-iterate to match the rest of the codebase. The
 runner saves each policy and any trained explorer for inspection.)
 """
-import argparse
 import json
 import os
 import random
@@ -92,83 +91,11 @@ from src.precompute          import run_precompute_logp
 from src.score_enpo      import run_score_enpo
 from src.train_enpo_step_a import run_train_enpo_step_a
 from src.train_enpo_step_b   import run_train_enpo_step_b
+from src.options import checkpoint_saved, dataset_saved, parse_runner
 
 
-def parse_args():
-    p = argparse.ArgumentParser()
-    p.add_argument("--base_model",    default="meta-llama/Meta-Llama-3-8B-Instruct",
-                   help="Initial policy AND frozen reference π_ref AND initial π̂")
-    p.add_argument("--judge_model",   default="Skywork/Skywork-Reward-V2-Llama-3.1-8B-40M")
-    p.add_argument("--dataset_name",  default="HuggingFaceH4/ultrafeedback_binarized")
-    p.add_argument("--num_iterations", type=int, default=3)
-    p.add_argument("--num_prompts",    type=int, default=20000,
-                   help="Prompts per iteration (disjoint slices by default)")
-    p.add_argument("--prompt_wrap_period", type=int, default=None,
-                   help="Cycle through this many prompt slices for extended runs. "
-                        "Generations still use fresh seeds each iteration.")
-    p.add_argument("--m_train_per_iter", type=int, default=None,
-                   help="Size of D_t. Defaults to --num_prompts.")
-    p.add_argument("--max_new_tokens",    type=int, default=512)
-    p.add_argument("--max_input_tokens",  type=int, default=1024)
-    p.add_argument("--n_completions",     type=int, default=8,
-                   help="K candidates per prompt for the Step B fresh-π_t pool "
-                        "(Phase 1c). Must be even and >= 2 (paired adjacently "
-                        "into K/2 rows). Historically also drove Phase 1a/1b "
-                        "(the π_t/π̂_t pair pools) — see --n_pair.")
-    p.add_argument("--n_pair",            type=int, default=1,
-                   help="K candidates per prompt for the Step A pair pools "
-                        "(π_t and π̂_t, Phase 1a/1b). Each prompt uses exactly "
-                        "1 random sample from each pool regardless of K (Phase "
-                        "2's single-pair build), so K>1 here only generates "
-                        "samples that are never scored or used. Default 1 "
-                        "avoids that waste; must be >= 1.")
-    p.add_argument("--n_z",               type=int, default=1)
-    p.add_argument("--temperature",       type=float, default=0.7)
-    p.add_argument("--top_p",             type=float, default=0.9)
-    p.add_argument("--vllm_tp_size",      type=int, default=8)
-    p.add_argument("--vllm_gpu_mem_util", type=float, default=0.90)
-    p.add_argument("--judge_batch_size",  type=int, default=8)
-    p.add_argument("--judge_max_length",  type=int, default=4096)
-    # Step A hyperparameters
-    p.add_argument("--eta",               type=float, default=3.75e-3,
-                   help="OMD parameter (Step A). Default 3.75e-3.")
-    p.add_argument("--tau",               type=float, default=2.5e-3,
-                   help="KL strength to π_ref in Step A loss.")
-    p.add_argument("--alpha",             type=float, default=0.001,
-                   help="SFT regularization strength α (Step A). Set to 0 to disable.")
-    # Step B hyperparameters
-    p.add_argument("--stepb_init", choices=["adversary", "policy"], default="adversary",
-                   help="Initialize each explorer from the previous explorer (adversary) "
-                        "or the pre-update learner (policy). Both use π_t as the DPO reference.")
-    p.add_argument("--no_explorer", action="store_true",
-                   help="Draw both Step A samples independently from π_t. Skip the "
-                        "fresh candidate pool, Step B and the adversary checkpoint.")
-    p.add_argument("--beta",              type=float, default=0.05,
-                   help="Step B KL anchor strength to π_t (the spec's β). "
-                        "Closed-form Step B optimum: π̂* ∝ π_t · exp(r/β). "
-                        "Smaller β = more aggressive tilt away from π_t (collapse-prone). "
-                        "Range 0.05–0.5 keeps π̂ in support of π_t.")
-    p.add_argument("--s_sign",            type=float, default=+1.0,
-                   help="Step B reward sign s ∈ {+1, −1}. +1: amplify π's "
-                        "recent-movement direction. −1: conservative.")
-    # Sampling reproducibility
-    p.add_argument("--sample_seed",       type=int, default=0)
-    # Trainer
-    p.add_argument("--per_device_train_batch_size", type=int, default=2)
-    p.add_argument("--gradient_accumulation_steps", type=int, default=8)
-    p.add_argument("--learning_rate",     type=float, default=1e-6)
-    p.add_argument("--num_train_epochs",  type=int,   default=1)
-    p.add_argument("--max_length",        type=int,   default=1024)
-    p.add_argument("--output_dir",        required=True)
-    p.add_argument("--no_buffer",         action="store_true",
-                   help="Skip cum_buffer concat in Phase 4. Step A trains on the current iter's shard only (fresh-data ENPO).")
-    p.add_argument("--seed",              type=int, default=42)
-    p.add_argument("--post_iter_hook",    default=None,
-                   help="Optional shell command run (blocking) right after each "
-                        "iteration's policy checkpoint is saved, before the next "
-                        "iteration's generation starts. {iter_dir} and {iter} "
-                        "are substituted.")
-    return p.parse_args()
+def parse_args(argv=None):
+    return parse_runner("enpo", argv)
 
 
 def attach_prox_singletons(d_t_full_dir, prox_prompts_in, prox_responses_in,
@@ -224,6 +151,8 @@ def build_step_b_pair_dataset(prompts, completions, K, output_dir):
     if n_dropped:
         print(f"[Step B 9b-i] dropped {n_dropped} prompts with < {K} non-empty completions",
               flush=True)
+    if not rows:
+        raise ValueError("No complete Step B candidate pairs. Check the generations or increase --num_prompts.")
     ds = Dataset.from_list(rows)
     ds.save_to_disk(output_dir)
     return ds
@@ -315,6 +244,8 @@ def build_step_b_synth_pref(stepb_with_logp_dir, K, s_sign, output_dir):
         print(f"[Step B 9b-iv] skipped {n_skipped_tied} tied, {n_skipped_empty} empty groups",
               flush=True)
 
+    if not out_rows:
+        raise ValueError("No distinct Step B rewards. Check the learner update or increase --num_prompts.")
     ds_out = Dataset.from_list(out_rows)
     ds_out.save_to_disk(output_dir)
     print(f"[Step B 9b-iv] synth pref data: {len(ds_out)} rows "
@@ -322,28 +253,10 @@ def build_step_b_synth_pref(stepb_with_logp_dir, K, s_sign, output_dir):
     return ds_out
 
 
-def main():
-    args = parse_args()
-    if not (0 < args.tau < args.eta):
-        raise ValueError(f"ENPO requires 0 < tau < eta; got tau={args.tau}, eta={args.eta}")
-    if args.prompt_wrap_period is not None and args.prompt_wrap_period < 1:
-        raise ValueError("--prompt_wrap_period must be positive")
-    if args.n_completions < 2 or args.n_completions % 2 != 0:
-        raise ValueError(f"--n_completions must be even and ≥ 2; got {args.n_completions}")
-    if args.n_pair < 1:
-        raise ValueError(f"--n_pair must be ≥ 1; got {args.n_pair}")
-    if args.n_z < 1:
-        raise ValueError(f"--n_z must be ≥ 1; got {args.n_z}")
-    if args.alpha < 0:
-        raise ValueError(f"--alpha must be ≥ 0; got {args.alpha}")
-    if args.beta <= 0:
-        raise ValueError(f"--beta must be > 0; got {args.beta}")
-    if args.s_sign not in (+1.0, -1.0):
-        raise ValueError(f"--s_sign must be +1 or -1; got {args.s_sign}")
-    m_train = args.m_train_per_iter if args.m_train_per_iter is not None else args.num_prompts
-    if m_train <= 0:
-        raise ValueError(f"--m_train_per_iter must be > 0; got {m_train}")
-
+def main(args=None):
+    if args is None:
+        args = parse_args()
+    m_train = args.m_train_per_iter
     os.makedirs(args.output_dir, exist_ok=True)
 
     random.seed(args.seed)
@@ -362,7 +275,13 @@ def main():
     for t in range(1, args.num_iterations + 1):
         iter_dir = os.path.join(args.output_dir, f"iter{t}")
         os.makedirs(iter_dir, exist_ok=True)
-        policy_dir    = os.path.join(iter_dir, "policy")
+        policy_dir = os.path.join(iter_dir, "policy")
+        explorer_dir = os.path.join(iter_dir, "adversary")
+        if checkpoint_saved(policy_dir) and (args.no_explorer or checkpoint_saved(explorer_dir)):
+            pi_t = policy_dir
+            pi_t_hat = policy_dir if args.no_explorer else explorer_dir
+            accumulated_shards.append(os.path.join(iter_dir, "buffer_shard_with_ref"))
+            continue
 
         slice_idx = t - 1
         if args.prompt_wrap_period is not None:
@@ -473,7 +392,7 @@ def main():
         # which policy made the better sample for each prompt.
         # ──────────────────────────────────────────────────────────────────
         shard_raw_dir = os.path.join(iter_dir, "buffer_shard_raw")
-        if os.path.exists(shard_raw_dir):
+        if dataset_saved(shard_raw_dir):
             print(f"[Phase 2] cached buffer shard found → skipping")
         else:
             with open(completions_pi_file) as f:
@@ -505,7 +424,7 @@ def main():
         # Phase 3 — precompute logp_ref on shard
         # ──────────────────────────────────────────────────────────────────
         shard_with_ref_dir = os.path.join(iter_dir, "buffer_shard_with_ref")
-        if os.path.exists(shard_with_ref_dir):
+        if dataset_saved(shard_with_ref_dir):
             print(f"[Phase 3] cached logp_ref shard found → skipping precompute")
         else:
             run_precompute_logp(
@@ -539,7 +458,7 @@ def main():
         # Phase 5 — sample m_train rows from cum_buffer → D_t_pairs
         # ──────────────────────────────────────────────────────────────────
         d_t_pairs_dir = os.path.join(iter_dir, "d_t_pairs_sampled")
-        if os.path.exists(d_t_pairs_dir):
+        if dataset_saved(d_t_pairs_dir):
             print(f"[Phase 5] cached sampled D_t pairs found → skipping sample")
             d_t_pairs = load_from_disk(d_t_pairs_dir)
         else:
@@ -561,7 +480,7 @@ def main():
         # ──────────────────────────────────────────────────────────────────
         z_completions_file = os.path.join(iter_dir, "completions_z.json")
         d_t_with_z_dir = os.path.join(iter_dir, "d_t_with_z")
-        if os.path.exists(d_t_with_z_dir):
+        if dataset_saved(d_t_with_z_dir):
             print(f"[Phase 6] cached D_t-with-z found → skipping z generation")
         else:
             if not os.path.exists(z_completions_file):
@@ -603,7 +522,7 @@ def main():
         # Phase 7 — triple-sample judge
         # ──────────────────────────────────────────────────────────────────
         d_t_scored_dir = os.path.join(iter_dir, "d_t_scored")
-        if os.path.exists(d_t_scored_dir):
+        if dataset_saved(d_t_scored_dir):
             print(f"[Phase 7] cached scored D_t found → skipping judge")
         else:
             run_score_enpo(
@@ -618,7 +537,7 @@ def main():
         # Phase 8 — precompute logp_t on the m sampled rows
         # ──────────────────────────────────────────────────────────────────
         d_t_full_dir = os.path.join(iter_dir, "d_t_full")
-        if os.path.exists(d_t_full_dir):
+        if dataset_saved(d_t_full_dir):
             print(f"[Phase 8] cached full-logp D_t found → skipping")
         elif t == 1:
             print(f"[Phase 8] iter 1: π_t = π_ref → copying logp_ref_* into logp_t_*",
@@ -644,7 +563,7 @@ def main():
         # ──────────────────────────────────────────────────────────────────
         d_t_full_prox_dir = os.path.join(iter_dir, "d_t_full_prox")
         if args.alpha > 0:
-            if os.path.exists(d_t_full_prox_dir):
+            if dataset_saved(d_t_full_prox_dir):
                 print(f"[Phase 8.5] cached d_t_full_prox found → skipping")
             else:
                 cur_shard = load_from_disk(shard_raw_dir)
@@ -665,8 +584,7 @@ def main():
         # ──────────────────────────────────────────────────────────────────
         # Phase 9a — Step A trainer (OMD + proximal loss) → policy_dir
         # ──────────────────────────────────────────────────────────────────
-        if os.path.exists(os.path.join(policy_dir, "model.safetensors")) or \
-           os.path.exists(os.path.join(policy_dir, "model.safetensors.index.json")):
+        if checkpoint_saved(policy_dir):
             print(f"[Phase 9a] cached policy checkpoint found at {policy_dir} → skipping Step A trainer")
         else:
             run_train_enpo_step_a(
@@ -726,7 +644,7 @@ def train_explorer(args, t, iter_dir, prompts, completions_pi_fresh_file, *,
 
     # 9b-i: pair-adjacent dataset from completions_pi_fresh
     stepb_pair_dir = os.path.join(iter_dir, "stepb_pair_raw")
-    if os.path.exists(stepb_pair_dir):
+    if dataset_saved(stepb_pair_dir):
         print(f"[Phase 9b-i] cached stepb_pair_raw found → skipping")
     else:
         with open(completions_pi_fresh_file) as f:
@@ -740,7 +658,7 @@ def train_explorer(args, t, iter_dir, prompts, completions_pi_fresh_file, *,
 
     # 9b-ii: DPO reference is always π_t (equal to π_ref at iteration 1).
     stepb_with_logp_t_dir = os.path.join(iter_dir, "stepb_with_logp_t")
-    if os.path.exists(stepb_with_logp_t_dir):
+    if dataset_saved(stepb_with_logp_t_dir):
         print(f"[Phase 9b-ii] cached stepb_with_logp_t found → skipping")
     else:
         run_precompute_logp(
@@ -754,7 +672,7 @@ def train_explorer(args, t, iter_dir, prompts, completions_pi_fresh_file, *,
 
     # 9b-iii: precompute logp under π_{t+1} (= policy_dir from Step A)
     stepb_with_logp_t1_dir = os.path.join(iter_dir, "stepb_with_logp_t1")
-    if os.path.exists(stepb_with_logp_t1_dir):
+    if dataset_saved(stepb_with_logp_t1_dir):
         print(f"[Phase 9b-iii] cached stepb_with_logp_t1 found → skipping")
     else:
         run_precompute_logp(
@@ -768,7 +686,7 @@ def train_explorer(args, t, iter_dir, prompts, completions_pi_fresh_file, *,
 
     # 9b-iv: rank, build synth pref dataset
     stepb_synth_dir = os.path.join(iter_dir, "stepb_synth_pref")
-    if os.path.exists(stepb_synth_dir):
+    if dataset_saved(stepb_synth_dir):
         print(f"[Phase 9b-iv] cached stepb_synth_pref found → skipping")
     else:
         build_step_b_synth_pref(
@@ -778,8 +696,7 @@ def train_explorer(args, t, iter_dir, prompts, completions_pi_fresh_file, *,
         )
 
     # 9b-v: Step B trainer
-    if os.path.exists(os.path.join(adversary_dir, "model.safetensors")) or \
-       os.path.exists(os.path.join(adversary_dir, "model.safetensors.index.json")):
+    if checkpoint_saved(adversary_dir):
         print(f"[Phase 9b-v] cached adversary checkpoint found at {adversary_dir} → skipping Step B trainer")
     else:
         run_train_enpo_step_b(

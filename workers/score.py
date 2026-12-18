@@ -17,8 +17,8 @@ With --save_win_rates (SPPO), each row also gets p_hat_chosen and p_hat_rejected
 response's win rate over the K samples, and all K scores are saved to iter_dir/scores.json.
 """
 import argparse
-import gc
 import json
+import math
 import os
 import sys
 from datetime import timedelta
@@ -35,14 +35,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from workers.baseline_losses import win_rates_from_scores
 
 
-def cleanup_gpu(*objects):
-    for obj in objects:
-        del obj
-    gc.collect()
-    torch.cuda.synchronize()
-    torch.cuda.empty_cache()
-
-
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--judge_model",        required=True)
@@ -57,61 +49,72 @@ def parse_args():
     return p.parse_args()
 
 
-def score_with_reward_model(message_lists, completions, args, accelerator):
-    """Sharded scalar-reward scoring of K completions per prompt.
+def score_rows(args, accelerator, num_rows, get_row):
+    """Score each (messages, candidates) row on one rank and restore row order.
 
-    Returns scores: list[len(message_lists)][K] of floats in original order.
+    Only materialize one minibatch of rendered conversations at a time. Keep
+    the boundaries of each row, including those split across minibatches.
     """
+    if num_rows < 1 or args.judge_batch_size < 1:
+        raise ValueError("Reward scoring requires nonempty data and a positive batch size")
     if accelerator.is_main_process:
         print(f"\n[Judge] Loading {args.judge_model} on {accelerator.num_processes} ranks")
-
-    rank  = accelerator.process_index
-    world = accelerator.num_processes
-    my_indices = list(range(rank, len(message_lists), world))
 
     judge_tokenizer = AutoTokenizer.from_pretrained(args.judge_model)
     if judge_tokenizer.pad_token is None:
         judge_tokenizer.pad_token = judge_tokenizer.eos_token
+    # Keep the assistant response when long inputs exceed the judge window.
+    judge_tokenizer.truncation_side = "left"
 
     judge_model = AutoModelForSequenceClassification.from_pretrained(
         args.judge_model,
-        torch_dtype=torch.bfloat16,
+        dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
         num_labels=1,
         attn_implementation="sdpa",
     ).to(accelerator.device)
+    judge_model.config.pad_token_id = judge_tokenizer.pad_token_id
     judge_model.eval()
 
-    flat = []  # (i, k, formatted_text)
-    for i in my_indices:
-        msgs = message_lists[i]
-        for k, comp in enumerate(completions[i]):
-            full = msgs + [{"role": "assistant", "content": comp}]
-            text = judge_tokenizer.apply_chat_template(full, tokenize=False)
-            flat.append((i, k, text))
-
-    flat_scores = [0.0] * len(flat)
-    for batch_start in range(0, len(flat), args.judge_batch_size):
-        batch = flat[batch_start : batch_start + args.judge_batch_size]
-        texts = [t for _, _, t in batch]
+    def score_batch(texts):
+        # apply_chat_template already inserts the judge's special tokens.
         enc = judge_tokenizer(
-            texts, return_tensors="pt", padding=True,
+            texts, add_special_tokens=False, return_tensors="pt", padding=True,
             truncation=True, max_length=args.judge_max_length,
         ).to(accelerator.device)
         with torch.no_grad():
             logits = judge_model(**enc).logits.squeeze(-1)
-        for j, score in enumerate(logits.float().cpu().tolist()):
-            flat_scores[batch_start + j] = score
+        scores = logits.float().cpu().tolist()
+        if len(scores) != len(texts) or not all(map(math.isfinite, scores)):
+            raise ValueError("Expected one finite reward per completion")
+        return scores
 
-    cleanup_gpu(judge_model, judge_tokenizer)
+    batch, flat_scores, boundaries = [], [], []
+    for i in range(accelerator.process_index, num_rows, accelerator.num_processes):
+        messages, candidates = get_row(i)
+        if not candidates:
+            raise ValueError(f"No completions for prompt {i}")
+        boundaries.append((i, len(candidates)))
+        for response in candidates:
+            full = messages + [{"role": "assistant", "content": response}]
+            batch.append(judge_tokenizer.apply_chat_template(full, tokenize=False))
+            if len(batch) == args.judge_batch_size:
+                flat_scores.extend(score_batch(batch))
+                batch.clear()
+    if batch:
+        flat_scores.extend(score_batch(batch))
 
-    K = len(completions[0]) if completions else 0
-    local = []
-    for offset, i in enumerate(my_indices):
-        scores_K = flat_scores[offset * K : (offset + 1) * K]
-        local.append((i, scores_K))
-
+    local, start = [], 0
+    for i, width in boundaries:
+        local.append((i, flat_scores[start:start + width]))
+        start += width
     all_paired = sorted(gather_object(local), key=lambda x: x[0])
     return [s for _, s in all_paired]
+
+
+def score_with_reward_model(message_lists, completions, args, accelerator):
+    if len(completions) != len(message_lists):
+        raise ValueError("Expected one completion pool per prompt")
+    return score_rows(args, accelerator, len(message_lists), lambda i: (message_lists[i], completions[i]))
 
 
 def build_dataset_from_scores(prompts, completions, scores, keep_pct, save_win_rates=False):
@@ -119,7 +122,9 @@ def build_dataset_from_scores(prompts, completions, scores, keep_pct, save_win_r
     Drop bottom (1 - keep_pct) by margin."""
     pairs = []
     skipped_tied = 0
-    for prompt, comps, scs in zip(prompts, completions, scores):
+    for prompt, comps, scs in zip(prompts, completions, scores, strict=True):
+        if len(comps) != len(scs):
+            raise ValueError("Expected one reward per completion")
         if not scs or len(set(scs)) < 2:
             skipped_tied += 1
             continue
@@ -142,6 +147,8 @@ def build_dataset_from_scores(prompts, completions, scores, keep_pct, save_win_r
         pairs.append(pair)
 
     n_before = len(pairs)
+    if not n_before:
+        raise ValueError("No preference pairs survived. All scores tied. Try more prompts or completions.")
     if 0.0 < keep_pct < 1.0 and pairs:
         pairs.sort(key=lambda x: x["margin"], reverse=True)
         pairs = pairs[:max(1, int(round(len(pairs) * keep_pct)))]

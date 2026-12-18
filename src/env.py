@@ -81,14 +81,13 @@ def resolve_num_processes(num_processes=None, env=None):
     return _positive_int(env.get("LLM_NUM_PROCESSES", "8"), "LLM_NUM_PROCESSES")
 
 
-def validate_cuda_visibility(tp_size, env=None):
-    """Check TP against a supplied CUDA mask without changing GPU visibility.
+def validate_cuda_visibility(tp_size, env=None, *, name="tp_size"):
+    """Check a worker or tensor-parallel count against the supplied CUDA mask.
 
-    Numeric device IDs and GPU/MIG UUIDs all count as one visible device. With
-    no mask, vLLM validates the hardware at startup; no GPU library is imported
-    in the orchestration environment.
+    Each distinct device ID or GPU/MIG UUID counts as one visible device.
+    With no mask, the worker checks the hardware at startup.
     """
-    tp_size = _positive_int(tp_size, "tp_size")
+    tp_size = _positive_int(tp_size, name)
     env = os.environ if env is None else env
     if "CUDA_VISIBLE_DEVICES" not in env:
         return
@@ -101,7 +100,28 @@ def validate_cuda_visibility(tp_size, env=None):
             break
     if len(set(devices)) < tp_size:
         raise ValueError(
-            f"tp_size={tp_size} requires at least {tp_size} visible GPUs, but "
+            f"{name}={tp_size} requires at least {tp_size} visible GPUs, but "
             f"CUDA_VISIBLE_DEVICES={mask!r} exposes at most {len(set(devices))}. "
-            "Reduce tp_size or request a larger GPU allocation."
+            f"Reduce {name} or request a larger GPU allocation."
         )
+
+
+def accelerate_prefix(num_processes=None, env=None):
+    """Launch local workers independently of the user's Accelerate defaults.
+
+    The project config leaves CUDA_VISIBLE_DEVICES untouched and defaults to
+    one process. For multiple ranks, explicitly request the distributed launcher.
+    Training workers configure ZeRO separately from scoring and precomputation.
+    """
+    count = resolve_num_processes(num_processes, env)
+    if (os.environ if env is None else env).get("ACCELERATE_USE_CPU") == "true" and count == 1:
+        return [sys.executable]
+    validate_cuda_visibility(count, env, name="num_processes")
+    command = [
+        LLM_TRAIN_ACCEL, "launch",
+        "--config_file", os.path.join(REPO_ROOT, "configs", "accelerate.json"),
+        "--num_processes", str(count), "--num_machines", "1", "--mixed_precision", "bf16",
+    ]
+    if count > 1:
+        command.append("--multi_gpu")
+    return command

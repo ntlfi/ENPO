@@ -22,11 +22,4 @@ esac
 recipe="$1"
 shift
 exec bash "$(dirname -- "${BASH_SOURCE[0]}")/run.sh" baseline \
-    --base_model meta-llama/Meta-Llama-3-8B-Instruct \
-    --dataset_name HuggingFaceH4/ultrafeedback_binarized \
-    --output_dir "./outputs/$recipe" \
-    --num_iterations 3 --num_prompts 20000 --seed 2 \
-    --max_input_tokens 1024 --max_length 1024 \
-    --temperature 0.7 --top_p 0.9 \
-    --per_device_train_batch_size 2 --num_train_epochs 1 \
-    "${args[@]}" "$@"
+    --output_dir "./outputs/$recipe" "${args[@]}" "$@"

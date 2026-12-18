@@ -1,162 +1,167 @@
-# Train DENPO
+# Training with DENPO and the baselines
 
-[Project overview](README.md) · [Setup](#setup) · [Run DENPO](#run-denpo) · [Baselines](#baselines) · [Ablations](#ablations) · [CPU checks](#cpu-checks)
+[CPU demo](#cpu-demo) · [GPU setup](#setup) · [Run DENPO](#run-denpo) · [Baselines](#baselines) · [Ablations](#ablations) · [Custom runs](#custom-runs)
 
-Run commands from the repository root. The paper uses eight H100 GPUs and
-three iterations of 20,000 UltraFeedback prompts each. To inspect a launch
-command on CPU before installing any dependencies, prefix it with `DRY_RUN=1`.
+From the repository root, preview a recipe with `--dry-run`. It prints the
+settings as JSON and needs only Python.
 
 ```bash
-DRY_RUN=1 bash scripts/run_ablation.sh full
-DRY_RUN=1 bash scripts/run_qwen3.sh enpo
+python train.py denpo --model qwen3 --gpus 8 --output outputs/qwen-test --dry-run
 ```
+
+## CPU demo
+
+Use Python 3.11 in a fresh virtual environment.
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements/requirements-cpu.txt
+python train.py denpo --demo
+```
+
+The demo checks the full pipeline offline with eight prompts and two tiny,
+randomly initialized models serving as policy and judge. It generates and
+scores responses, updates weights for one iteration and saves checkpoints
+in `outputs/demo/denpo/seed2/iter1/`.
+
+Replace `denpo` with `inpo`, `xpo`, `iterative_dpo`, `onpo` or `sppo` to try
+another method. For your own models on CPU, use [`--gpus 0`](#custom-runs).
 
 ## Setup
 
-Use Linux, Conda, Python 3.11 and an NVIDIA driver compatible with both
-CUDA versions. The two [environments](requirements/README.md) use different
-PyTorch and Transformers builds.
-
-| Environment | Purpose | CUDA | Transformers |
-| --- | --- | --- | --- |
-| [`llm_train`](requirements/requirements-llm_train.txt) | Orchestration, Skywork scoring and training | 12.6 | 5.6.2 |
-| [`llm_vllm`](requirements/requirements-llm_vllm.txt) | Generation with vLLM 0.26.0 | 13.0 | 5.14.1 |
+Use Linux, Conda and an NVIDIA driver compatible with the
+[CUDA builds](requirements/README.md) for GPU training.
 
 ```bash
 conda create -n llm_train python=3.11 -y
 conda run -n llm_train python -m pip install 'torch==2.11.0+cu126' \
   --index-url https://download.pytorch.org/whl/cu126
 conda run -n llm_train python -m pip install -r requirements/requirements-llm_train.txt
-
-conda create -n llm_vllm python=3.11 -y
-conda run -n llm_vllm python -m pip install -r requirements/requirements-llm_vllm.txt
+conda activate llm_train
 ```
 
-Keep `llm_train` active. In each new shell, point the generation worker
-to the vLLM interpreter.
+GPU generation defaults to vLLM. Install it separately and keep `llm_train`
+active. To generate on a single device with `--backend transformers`, skip
+this block.
 
 ```bash
-conda activate llm_train
+conda create -n llm_vllm python=3.11 -y
+conda run -n llm_vllm python -m pip install -r requirements/requirements-llm_vllm.txt
 export LLM_VLLM_PYTHON="$(conda run -n llm_vllm python -c 'import sys; print(sys.executable)')"
 ```
 
-For Llama, obtain access to `meta-llama/Meta-Llama-3-8B-Instruct` and
-authenticate with `hf auth login` or `HF_TOKEN`. The Qwen runs use
-`Qwen/Qwen3-8B` with thinking disabled. Both use
-`HuggingFaceH4/ultrafeedback_binarized` and
+For Llama, obtain access to `meta-llama/Meta-Llama-3-8B-Instruct` and sign
+in with `hf auth login` or set `HF_TOKEN`. Qwen uses `Qwen/Qwen3-8B` with
+thinking disabled. Both use `HuggingFaceH4/ultrafeedback_binarized` and
 `Skywork/Skywork-Reward-V2-Llama-3.1-8B-40M`.
 
 ## Run DENPO
 
-Choose one of the two runs below. Both use an inverse step size of
-`9.375e-4` and seed 2. The [implementation map](algos/enpo_implementation.md)
-explains the learner and explorer updates.
-
-**Llama-3-8B-Instruct** starts the explorer update from the previous explorer.
+The paper used eight H100 GPUs and three iterations of 20,000 prompts.
+Choose one run below. Both use seed 2 and inverse step size `9.375e-4`.
 
 ```bash
-bash scripts/run_ablation.sh full --seed 2
+python train.py denpo --model llama --gpus 8
+python train.py denpo --model qwen3 --gpus 8
 ```
 
-**Qwen3-8B** starts the explorer update from the current learner.
+| Model | Candidates per side | Explorer update starts from | Output directory |
+| --- | ---: | --- | --- |
+| Llama | 2 | Previous explorer | `outputs/llama/denpo/seed2/` |
+| Qwen3 | 1 | Learner before its update | `outputs/qwen3/denpo/seed2/` |
 
-```bash
-bash scripts/run_qwen3.sh enpo
-```
+The [learner update](algos/enpo_implementation.md) uses one sampled pair per
+prompt. Each `iterN/` directory contains the learner in `policy/` and the
+explorer in `adversary/`.
 
-Each iteration saves the learner in `policy/` and the explorer in
-`adversary/` under the same checkpoint directory.
+Repeat the original command with **`--resume`** to reuse completed stages.
+Settings must match `run.json`. Choose a fresh `--output` for new settings.
 
-| Recipe | Iteration 3 directory |
-| --- | --- |
-| Llama full, seed 2 | `outputs/ablation/full/seed2/iter3/` |
-| Qwen DENPO | `outputs/qwen3/enpo/iter3/` |
-| Llama default | `outputs/enpo/iter3/` |
-
-The default Llama command, `bash scripts/run_enpo.sh`, uses `--eta 7.5e-3`
-and one candidate per side. The full Llama run above generates two per side
-and randomly selects one from each for scoring. See [sampling budgets](results/README.md#sampling-budgets).
+Corrected sampling seeds, tokenization, truncation and FP32 scalar targets
+can change training trajectories and scores relative to the
+[reported runs](results/README.md).
 
 ## Baselines
 
-Each line starts a separate training run at the settings in the
-[results tables](results/README.md). DENPO and INPO take the inverse step
-size as `--eta`. ONPO and SPPO take the step size directly.
+Each command starts a separate run. Switch to `--model qwen3` for Qwen.
 
 ```bash
-# Llama-3-8B-Instruct
-bash scripts/run_inpo.sh --eta 9.375e-4 --tau 6.25e-4 --seed 2 --output_dir outputs/inpo_large
-bash scripts/run_baseline.sh onpo
-bash scripts/run_baseline.sh sppo
-bash scripts/run_baseline.sh iterative_dpo
-bash scripts/run_xpo.sh --seed 2
-
-# Qwen3-8B
-bash scripts/run_qwen3.sh inpo
-bash scripts/run_qwen3.sh onpo
-bash scripts/run_qwen3.sh sppo
-bash scripts/run_qwen3.sh iterative_dpo
-bash scripts/run_qwen3.sh xpo
+python train.py inpo --model llama --gpus 8
+python train.py xpo --model llama --gpus 8
+python train.py iterative_dpo --model llama --gpus 8
+python train.py onpo --model llama --gpus 8
+python train.py sppo --model llama --gpus 8
 ```
 
-- The [baseline guide](algos/baselines.md) covers iterative DPO,
-  ONPO and SPPO. The optional [SPPO comparison with PairRM](algos/baselines.md#optional-sppo-comparison-with-pairrm)
-  uses a third environment for scoring.
-- [XPO implementation](algos/specs/xpo.md) uses `−α log π` in the minimized
-  loss, as in the recorded runs. The reference specification uses `+α log π`.
+- DENPO and INPO take the inverse step size as `--eta`. ONPO and SPPO
+  take the step size directly. See the [matched settings](results/README.md#step-size-sweep)
+  and [baseline guide](algos/baselines.md) for details, including optional PairRM scoring.
+- [XPO](algos/specs/xpo.md) uses `−α log π` in the minimized loss, as in the
+  recorded runs. The reference specification uses `+α log π`.
 
 ## Ablations
 
-Keep the full Llama run as the comparison and vary the SFT regularizer
-and explorer separately or together. Each variant gets its own directory
-under `outputs/ablation/`.
+Compare the full Llama run above with the [three other variants](results/README.md#llama-ablations).
+Each uses one candidate per side. `--no-explorer` draws both responses
+from the learner and skips Step B. `--alpha 0` removes the SFT term.
 
 ```bash
-bash scripts/run_ablation.sh sft-only --seed 2
-bash scripts/run_ablation.sh explorer-only --seed 2
-bash scripts/run_ablation.sh neither --seed 2
+python train.py denpo --model llama --gpus 8 --n-pair 1 --no-explorer \
+  --output outputs/ablation/sft-only
+python train.py denpo --model llama --gpus 8 --n-pair 1 --alpha 0 \
+  --stepb-init policy --output outputs/ablation/explorer-only
+python train.py denpo --model llama --gpus 8 --n-pair 1 --alpha 0 \
+  --no-explorer --output outputs/ablation/neither
 ```
 
-Use the [explorer diagnostics](algos/explorer_coverage.md) to measure strict
-wins and response overlap from the full run's saved iteration-2 scores.
-This command runs on CPU in `llm_train`.
+Measure [explorer wins and response overlap](algos/explorer_coverage.md)
+after iteration 2 of the full Llama run.
 
 ```bash
-python scripts/explorer_coverage_stats.py outputs/ablation/full/seed2/iter2/d_t_full
+python scripts/explorer_coverage_stats.py outputs/llama/denpo/seed2/iter2/d_t_full
 ```
 
 ## Custom runs
 
-**Choose a fresh `--output_dir` whenever settings change.** Runners reuse
-cached generations, datasets and checkpoints. To train on a smaller prompt
-slice, adjust both DENPO sample counts.
+Use a Hugging Face model ID or local checkpoint with a chat template.
+For CPU training, supply a small policy and scalar reward model.
 
 ```bash
-bash scripts/run_enpo.sh --num_iterations 1 --num_prompts 128 \
-  --m_train_per_iter 128 --output_dir outputs/enpo_small
+python train.py denpo --model ./policy --judge-model ./judge --gpus 0 \
+  --dataset-name ./prompts --prompts 8 --iterations 1 --output outputs/local
 ```
 
-To change GPU count, set both the worker count and generation parallelism.
-Check that your model and batch sizes fit the devices you select.
+For this example, put eight rows in `prompts/train.jsonl`, one per line.
+**Use one schema per file.** The simplest is plain text in `prompt`.
 
-```bash
-LLM_NUM_PROCESSES=2 CUDA_VISIBLE_DEVICES=0,1 \
-  bash scripts/run_inpo.sh --vllm_tp_size 2 --output_dir outputs/inpo_2gpu
+```json
+{"prompt":"Describe a river."}
 ```
 
-W&B logging defaults to disabled. Export the [optional settings](.env.example)
-from your shell to change interpreter paths or offline behavior. Run
-`python -m runners.enpo --help` to see all options, or replace `enpo`
-with `inpo`, `xpo` or `baseline`.
+For chat data, use a list of `role` and `content` messages in `prompt`
+without a final assistant reply, or in `chosen` with that reply. The
+[loader](src/prompts.py) strips the reply from `chosen` and reads
+`train_prefs` when available, otherwise `train`.
+
+- `--gpus N` sets the worker count and default vLLM tensor parallelism.
+  `--gpus 0` uses Transformers and runs all stages on CPU.
+- See `python train.py denpo --help` for advanced options and
+  [.env.example](.env.example) for interpreter overrides and offline settings.
+- The [legacy launchers](scripts/) have their own defaults.
+  `DRY_RUN=1 bash scripts/run_enpo.sh` previews Llama with inverse step
+  size `7.5e-3` and one candidate per side.
 
 ## CPU checks
 
+In the CPU or training environment, run the unit tests and a one-step
+optimizer and checkpoint check for each trainer.
+
 ```bash
 python -m unittest discover -s tests -v
+python tests/smoke_training.py
 for script in scripts/*.sh; do bash -n "$script"; done
 ```
 
-These tests cover recipe arguments, training control flow, losses and the
-reported tables. A fresh GPU installation and end-to-end training run of
-this release remain unverified. Model and dataset licenses apply separately.
-No project license has been selected.
+A fresh GPU installation and full GPU training run remain unverified.
+Model and dataset licenses apply separately. No project license has been selected.

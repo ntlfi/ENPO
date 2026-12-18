@@ -24,7 +24,6 @@ The per-pair difference Δ = logp_chosen − logp_rejected is what INPO's loss
 needs; we store the two log-probs separately for transparency / reusability.
 """
 import argparse
-import gc
 import os
 import sys
 from datetime import timedelta
@@ -33,18 +32,10 @@ import torch
 import torch.nn.functional as F
 from accelerate import Accelerator, InitProcessGroupKwargs
 from accelerate.utils import gather_object
-from datasets import Dataset, load_from_disk
+from datasets import load_from_disk
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-
-def cleanup_gpu(*objects):
-    for obj in objects:
-        del obj
-    gc.collect()
-    torch.cuda.synchronize()
-    torch.cuda.empty_cache()
 
 
 def parse_args():
@@ -76,11 +67,12 @@ def encode_pair(tokenizer, prompt: str, response: str, max_length: int):
     ):
         response_ids = response_ids + [tokenizer.eos_token_id]
 
-    # Truncate from the left of the prompt if the combined sequence is too long
-    # (keeps the response intact — we need its tokens for the log-prob sum).
-    overflow = len(prompt_ids) + len(response_ids) - max_length
-    if overflow > 0:
-        prompt_ids = prompt_ids[overflow:]
+    if max_length < 2 or not prompt_ids or not response_ids:
+        raise ValueError("A causal training example requires at least one prompt and one response token")
+    # The last prompt token predicts the first response token. Keep it even
+    # when the response alone fills the window. Never invent EOS at a cutoff.
+    response_ids = response_ids[:max_length - 1]
+    prompt_ids = prompt_ids[-(max_length - len(response_ids)):]
 
     input_ids   = prompt_ids + response_ids
     attn_mask   = [1] * len(input_ids)
@@ -96,32 +88,34 @@ def collate(batch, pad_id, max_length):
         ids, am, rm = ex["input_ids"], ex["attention_mask"], ex["response_mask"]
         ids, am, rm = ids[:L], am[:L], rm[:L]
         pad = L - len(ids)
+        if pad and pad_id is None:
+            raise ValueError("Batch padding requires a tokenizer with a pad or EOS token")
         out["input_ids"].append(ids + [pad_id] * pad)
         out["attention_mask"].append(am + [0] * pad)
         out["response_mask"].append(rm + [0] * pad)
     return {k: torch.tensor(v, dtype=torch.long) for k, v in out.items()}
 
 
-@torch.no_grad()
-def sum_logp(model, batch, device):
-    """Return (B,) tensor of summed log-probs over response tokens only."""
-    input_ids = batch["input_ids"].to(device)
-    attn_mask = batch["attention_mask"].to(device)
-    resp_mask = batch["response_mask"].to(device)
-
-    out = model(input_ids=input_ids, attention_mask=attn_mask, use_cache=False)
+def response_logp(model, input_ids, attention_mask, response_mask):
+    """Differentiable per-response log probabilities for both anchors and training."""
+    out = model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
     logits = out.logits.float()                                    # (B, T, V) fp32
 
     # Causal shift: token t's prediction is at logits[t-1].
     # log p(token_t | prefix_<t) = log_softmax(logits[t-1])[token_t]
     shift_logits = logits[:, :-1, :]                               # (B, T-1, V)
     shift_labels = input_ids[:, 1:]                                # (B, T-1)
-    shift_resp   = resp_mask[:, 1:].float()                        # (B, T-1)
+    shift_resp   = response_mask[:, 1:].float()                    # (B, T-1)
 
     log_probs = F.log_softmax(shift_logits, dim=-1)
     token_lp  = log_probs.gather(2, shift_labels.unsqueeze(-1)).squeeze(-1)  # (B, T-1)
-    seq_lp    = (token_lp * shift_resp).sum(dim=1)                 # (B,)
-    return seq_lp.cpu().tolist()
+    return (token_lp * shift_resp).sum(dim=1)                      # (B,)
+
+
+@torch.no_grad()
+def sum_logp(model, batch, device):
+    """Compute frozen anchor values for on-disk storage."""
+    return response_logp(model, **{k: v.to(device) for k, v in batch.items()}).cpu().tolist()
 
 
 def main():
@@ -148,7 +142,8 @@ def main():
     pad_id = tokenizer.pad_token_id
 
     model = AutoModelForCausalLM.from_pretrained(
-        args.model_path, torch_dtype=torch.bfloat16, attn_implementation="sdpa")
+        args.model_path, dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
+        attn_implementation="sdpa")
     model.config.use_cache = False
     model.eval()
     model = accelerator.prepare_model(model, evaluation_mode=True)
@@ -220,7 +215,7 @@ def main():
         print(f"[precompute_logp] saving → {args.output_dataset_dir}", flush=True)
         ds_out.save_to_disk(args.output_dataset_dir)
 
-    cleanup_gpu(model)
+    accelerator.wait_for_everyone()
 
 
 if __name__ == "__main__":

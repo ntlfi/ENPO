@@ -1,9 +1,27 @@
-"""Prompt loading and pre-truncation for online DPO."""
+"""Load user prompts for online preference optimization."""
 from datasets import load_dataset
 
 
-def load_prompts(dataset_name, num_prompts, tokenizer, start_idx=0,
-                 split="train_prefs"):
+def prompt_messages(example, row):
+    """Prefer the complete chat history when the dataset provides it."""
+    chosen = example.get("chosen")
+    messages = example.get("prompt")
+    if (isinstance(chosen, list) and len(chosen) >= 2
+            and isinstance(chosen[-1], dict) and chosen[-1].get("role") == "assistant"):
+        messages = chosen[:-1]
+    elif isinstance(messages, str):
+        messages = [{"role": "user", "content": messages}]
+    if (not isinstance(messages, list) or not messages
+            or not all(isinstance(m, dict) and isinstance(m.get("role"), str)
+                       and isinstance(m.get("content"), str) for m in messages)
+            or messages[-1]["role"] == "assistant" or not messages[-1]["content"].strip()):
+        raise ValueError(
+            f"Invalid prompt at {row}. Expected a chosen conversation ending with an assistant "
+            "reply, or a prompt containing text or chat messages without the final reply.")
+    return messages
+
+
+def load_prompts(dataset_name, num_prompts, tokenizer, start_idx=0, split=None):
     """Load N preference prompts and return three parallel lists.
 
     Returns:
@@ -15,7 +33,13 @@ def load_prompts(dataset_name, num_prompts, tokenizer, start_idx=0,
                         completion). Keeping the structured form avoids
                         round-tripping through the policy's chat template.
     """
-    data = load_dataset(dataset_name)[split]
+    dataset = load_dataset(dataset_name)
+    if split is None:
+        split = "train" if "train" in dataset and "train_prefs" not in dataset else "train_prefs"
+    try:
+        data = dataset[split]
+    except KeyError:
+        raise ValueError(f"{dataset_name} has no {split} split. Available splits: {list(dataset)}") from None
     end_idx = start_idx + num_prompts
     if end_idx > len(data):
         raise ValueError(
@@ -23,8 +47,8 @@ def load_prompts(dataset_name, num_prompts, tokenizer, start_idx=0,
     data = data.select(range(start_idx, end_idx))
 
     prompts, instructions, message_lists = [], [], []
-    for ex in data:
-        msgs = ex["chosen"][:-1]  # everything up to the assistant turn we'll generate
+    for i, ex in enumerate(data, start_idx):
+        msgs = prompt_messages(ex, f"{split}[{i}]")
         # enable_thinking=False puts Qwen 3 in no-think mode; it leaves templates that
         # don't use the variable, such as Llama 3's, byte-identical.
         prompts.append(tokenizer.apply_chat_template(

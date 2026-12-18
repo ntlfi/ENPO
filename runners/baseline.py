@@ -1,52 +1,16 @@
 """Iterative DPO, ONPO and SPPO on fresh preference pairs from the current policy."""
-import argparse
 from pathlib import Path
 import random
 
 from src.generation import run_vllm_generate
 from src.precompute import run_precompute_logp
 from src.score import run_score
-from src.train_baseline import add_training_options, run_train_baseline, validate_training_options
+from src.train_baseline import run_train_baseline
+from src.options import checkpoint_saved, dataset_saved, parse_runner
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description=__doc__)
-    add_training_options(p)
-    p.add_argument("--output_dir", required=True)
-    p.add_argument("--base_model", default="meta-llama/Meta-Llama-3-8B-Instruct")
-    p.add_argument("--dataset_name", default="HuggingFaceH4/ultrafeedback_binarized")
-    p.add_argument("--num_iterations", type=int, default=3)
-    p.add_argument("--num_prompts", type=int, default=20000)
-    p.add_argument("--prompt_wrap_period", type=int,
-                   help="Cycle through this many prompt slices, with fresh responses each round")
-    p.add_argument("--max_new_tokens", type=int, default=512)
-    p.add_argument("--max_input_tokens", type=int, default=1024)
-    p.add_argument("--n_completions", type=int, default=8)
-    p.add_argument("--temperature", type=float, default=0.7)
-    p.add_argument("--top_p", type=float, default=0.9)
-    p.add_argument("--vllm_tp_size", type=int, default=8)
-    p.add_argument("--vllm_gpu_mem_util", type=float, default=0.90)
-    p.add_argument("--judge_model", default="Skywork/Skywork-Reward-V2-Llama-3.1-8B-40M")
-    p.add_argument("--judge_batch_size", type=int, default=8)
-    p.add_argument("--judge_max_length", type=int, default=4096)
-    p.add_argument("--margin_keep_pct", type=float, default=0.7)
-    p.add_argument("--oracle", choices=("skywork", "pairrm"), default="skywork")
-    p.add_argument("--pairrm_batch_size", type=int, default=16)
-    p.add_argument("--trl_max_prompt_length", type=int,
-                   help="Apply the SPPO reference recipe's pair truncation before caching log-probs")
-    args = p.parse_args(argv)
-    validate_training_options(p, args)
-    if args.n_completions < 2 or not 0 < args.margin_keep_pct <= 1:
-        p.error("require at least two completions and 0 < margin_keep_pct <= 1")
-    if args.num_iterations < 1 or args.num_prompts < 1:
-        p.error("num_iterations and num_prompts must be positive")
-    if args.prompt_wrap_period is not None and args.prompt_wrap_period < 1:
-        p.error("prompt_wrap_period must be positive")
-    if args.method != "sppo" and (args.oracle == "pairrm" or args.trl_max_prompt_length is not None):
-        p.error("PairRM and TRL truncation are specific to SPPO")
-    if args.trl_max_prompt_length is not None and not 0 < args.trl_max_prompt_length < args.max_length:
-        p.error("require 0 < trl_max_prompt_length < max_length")
-    return args
+    return parse_runner("baseline", argv)
 
 
 def truncate_pair(example, tok, max_length, max_prompt_length):
@@ -76,7 +40,7 @@ def collect_pairs(args, tok, policy, iteration, directory):
     from src.prompts import load_prompts, truncate_prompts
 
     pairs = directory / "preference_data"
-    if not (pairs / "state.json").is_file():
+    if not dataset_saved(pairs):
         index = iteration - 1
         if args.prompt_wrap_period:
             index %= args.prompt_wrap_period
@@ -108,7 +72,7 @@ def collect_pairs(args, tok, policy, iteration, directory):
     from datasets import load_from_disk
 
     shortened = directory / "preference_data_trl_trunc"
-    if not (shortened / "state.json").is_file():
+    if not dataset_saved(shortened):
         dataset = load_from_disk(str(pairs)).map(truncate_pair, fn_kwargs={
             "tok": tok, "max_length": args.max_length, "max_prompt_length": args.trl_max_prompt_length,
         })
@@ -118,10 +82,10 @@ def collect_pairs(args, tok, policy, iteration, directory):
 
 def update(args, pairs, *, anchor, start, output, phase):
     """Cache the anchor on this round's pairs, then fit one model starting from start."""
-    if any((output / name).is_file() for name in ("model.safetensors", "model.safetensors.index.json")):
+    if checkpoint_saved(output):
         return str(output)
     data = pairs.parent / f"preference_data_anchor_{phase}"
-    if not (data / "state.json").is_file():
+    if not dataset_saved(data):
         run_precompute_logp(
             model_path=anchor, dataset_dir=str(pairs), output_dataset_dir=str(data),
             logp_chosen_field="logp_anchor_chosen", logp_rejected_field="logp_anchor_rejected",
@@ -139,6 +103,14 @@ def run(args, tok):
     for iteration in range(1, args.num_iterations + 1):
         directory = Path(args.output_dir) / f"iter{iteration}"
         directory.mkdir(parents=True, exist_ok=True)
+        output = directory / "policy" if args.method == "onpo" else directory
+        if checkpoint_saved(output):
+            policy = str(output)
+            if args.method == "onpo":
+                auxiliary = str(directory / "aux")
+                if not checkpoint_saved(auxiliary):
+                    raise ValueError(f"ONPO checkpoint missing its auxiliary model at {auxiliary}")
+            continue
         print(f"[{args.method}] iteration {iteration}, sampling from {policy}", flush=True)
         pairs = collect_pairs(args, tok, policy, iteration, directory)
         if args.method == "onpo":
@@ -154,8 +126,9 @@ def run(args, tok):
     return policy
 
 
-def main():
-    args = parse_args()
+def main(args=None):
+    if args is None:
+        args = parse_args()
     import numpy as np
     import torch
     from transformers import AutoTokenizer

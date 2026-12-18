@@ -1,0 +1,51 @@
+name: Tiny model training
+
+on:
+  push:
+    paths:
+      - 'train.py'
+      - 'src/**'
+      - 'runners/**'
+      - 'workers/**'
+      - 'configs/**'
+      - 'requirements/requirements-cpu.txt'
+      - 'tests/smoke_training.py'
+      - '.github/workflows/training.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [denpo, inpo, xpo, iterative_dpo, onpo, sppo]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements/requirements-cpu.txt
+      - run: python -m pip install -r requirements/requirements-cpu.txt
+      - name: Check optimizer steps and checkpoint reloads
+        if: matrix.method == 'denpo'
+        run: python tests/smoke_training.py
+      - name: Train for two iterations and resume the saved run
+        env:
+          METHOD: ${{ matrix.method }}
+        run: |
+          python train.py "$METHOD" --demo --iterations 2
+          output="outputs/demo/$METHOD/seed2/iter2"
+          case "$METHOD" in
+            denpo|onpo) output="$output/policy" ;;
+          esac
+          test -s "$output/model.safetensors"
+          test -s "$output/tokenizer.json"
+          timestamp=$(stat -c %y "$output/model.safetensors")
+          python train.py "$METHOD" --demo --iterations 2 --resume
+          test "$timestamp" = "$(stat -c %y "$output/model.safetensors")"
