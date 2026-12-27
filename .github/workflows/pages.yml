@@ -1,14 +1,12 @@
-name: Publish interactive results
+name: Publish NashBench
 
 on:
   push:
     branches: [main]
     paths:
       - .github/workflows/pages.yml
-      - assets/enpo.svg
+      - "benchmarks/**"
       - results/benchmarks.csv
-      - scripts/report_results.py
-      - scripts/report_template.html
   workflow_dispatch:
 
 concurrency:
@@ -24,10 +22,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Generate the standalone report
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build the read-only NashBench site
+        working-directory: benchmarks
         run: |
-          mkdir -p _site
-          python3 scripts/report_results.py --html _site/index.html
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

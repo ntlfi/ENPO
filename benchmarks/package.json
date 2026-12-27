@@ -1,0 +1,21 @@
+{
+  "name": "nashbench-pages",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "data": "python3 build_data.py ../results/benchmarks.csv lib/records.json ../_site/benchmarks.csv",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run data && npm run typecheck && node build.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "1.31.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

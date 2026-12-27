@@ -1,0 +1,37 @@
+model,method,inverse_step,tau,run,training_date,machine
+Llama-3-8B-Instruct,DENPO learner,7.5e-3,2.5e-3,1,2026-07-31,8 × H100
+Llama-3-8B-Instruct,DENPO learner,7.5e-3,2.5e-3,2,2026-08-04,8 × H100
+Llama-3-8B-Instruct,DENPO learner,7.5e-3,2.5e-3,original,,8 × H100
+Llama-3-8B-Instruct,DENPO learner,3.75e-3,2.5e-3,1,2026-08-01,8 × H100
+Llama-3-8B-Instruct,DENPO learner,3.75e-3,2.5e-3,2,2026-08-03,8 × H100
+Llama-3-8B-Instruct,DENPO learner,3.75e-3,2.5e-3,original,,8 × H100
+Llama-3-8B-Instruct,DENPO learner,1.875e-3,1.25e-3,1,2026-08-01,8 × H100
+Llama-3-8B-Instruct,DENPO learner,1.875e-3,1.25e-3,2,2026-08-03,8 × H100
+Llama-3-8B-Instruct,DENPO learner,1.875e-3,1.25e-3,original,,8 × H100
+Llama-3-8B-Instruct,DENPO learner,9.375e-4,6.25e-4,1,2026-08-01,8 × H100
+Llama-3-8B-Instruct,DENPO learner,9.375e-4,6.25e-4,2,2026-08-03,8 × H100
+Llama-3-8B-Instruct,DENPO learner,9.375e-4,6.25e-4,original,,8 × H100
+Llama-3-8B-Instruct,INPO,7.5e-3,2.5e-3,1,2026-07-31,8 × H100
+Llama-3-8B-Instruct,INPO,7.5e-3,2.5e-3,2,2026-08-03,8 × H100
+Llama-3-8B-Instruct,INPO,7.5e-3,2.5e-3,original,,8 × H100
+Llama-3-8B-Instruct,INPO,3.75e-3,2.5e-3,1,2026-07-31,8 × H100
+Llama-3-8B-Instruct,INPO,3.75e-3,2.5e-3,2,2026-08-03,8 × H100
+Llama-3-8B-Instruct,INPO,3.75e-3,2.5e-3,original,,8 × H100
+Llama-3-8B-Instruct,INPO,1.875e-3,1.25e-3,1,2026-07-31,8 × H100
+Llama-3-8B-Instruct,INPO,1.875e-3,1.25e-3,2,2026-08-03,8 × H100
+Llama-3-8B-Instruct,INPO,1.875e-3,1.25e-3,original,,8 × H100
+Llama-3-8B-Instruct,INPO,9.375e-4,6.25e-4,1,2026-07-31,8 × H100
+Llama-3-8B-Instruct,INPO,9.375e-4,6.25e-4,2,2026-08-04,8 × H100
+Llama-3-8B-Instruct,INPO,9.375e-4,6.25e-4,original,,8 × H100
+Llama-3-8B-Instruct,Iterative DPO,,,2,2026-11-09,8 × H100
+Llama-3-8B-Instruct,ONPO,7.5e-3,,2,2026-11-12,8 × H100
+Llama-3-8B-Instruct,ONPO,3.75e-3,,2,2026-11-12,8 × H100
+Llama-3-8B-Instruct,ONPO,1.875e-3,,2,2026-11-11,8 × H100
+Llama-3-8B-Instruct,ONPO,9.375e-4,,2,2026-11-10,8 × H100
+Llama-3-8B-Instruct,SPPO,1e-3,,2,2026-11-09,8 × H100
+Qwen3-8B,DENPO explorer,9.375e-4,6.25e-4,2,2026-11-12,8 × H100
+Qwen3-8B,DENPO learner,9.375e-4,6.25e-4,2,2026-11-12,8 × H100
+Qwen3-8B,INPO,9.375e-4,6.25e-4,2,2026-11-10,8 × H100
+Qwen3-8B,Iterative DPO,,,2,2026-11-13,8 × H100
+Qwen3-8B,ONPO,9.375e-4,,2,2026-11-14,8 × H100
+Qwen3-8B,SPPO,1e-3,,2,2026-11-15,8 × H100
