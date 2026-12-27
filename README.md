@@ -1,11 +1,13 @@
 # ENPO · Game-theoretic LLM post-training
 
+[![ICLR 2027](https://img.shields.io/badge/ICLR-2027-00746B)](https://openreview.net/forum?id=MkGCt28yKg) &nbsp; [**Paper (PDF)**](https://arxiv.org/pdf/2606.01382) · [**Interactive results**](https://ntlfi.github.io/ENPO/)
+
 **ENPO** is a unified framework for implementing and comparing preference
 optimization algorithms. All five methods share a [training interface](train.py),
 so you can switch algorithms while keeping the base model, prompt dataset,
 and preference judge fixed.
 
-[Methods](#methods) · [Start training](#training) · [Add a method](#add-a-method) · [Results](#results) · [Interactive report](#explore-the-results)
+[Methods](#methods) · [Start training](#training) · [Add a method](#add-a-method) · [Results](#results)
 
 ## Methods
 
@@ -133,10 +135,12 @@ prompts. An extra learner sample did so on 15.8% of prompts with SFT alone.
 
 ## Explore the results
 
-Build an **interactive report** with Python 3 from the repository root.
-Open `enpo.html` in a browser to switch models and benchmarks, explore the
-Llama step sizes or save a comparison as a PDF. The file works offline
-and includes the data and graphics.
+[Open the interactive report](https://ntlfi.github.io/ENPO/) to compare methods
+across models and benchmarks, explore Llama step sizes, or save a comparison
+as a PDF. No installation is required.
+
+For an offline copy, run the following command with Python 3 from the
+repository root, then open `enpo.html` in a browser.
 
 ```bash
 python scripts/report_results.py --html enpo.html
